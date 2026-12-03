@@ -21,7 +21,7 @@ API = "/api/v1"
 ALLOWED_ORIGIN = "http://localhost:5173"          # CORS_ORIGINS in tests/conftest.py
 # Stand-ins for internal details a driver error might carry (not credential-shaped).
 SENSITIVE = "db-internal.example.invalid:27017/prod"
-SECRET_MARKER = "do-not-leak-7f3a9c"
+LEAK_MARKER = "leak-check-marker"
 
 
 # ── Catch-all 500 handler ────────────────────────────────────────────────────
@@ -29,7 +29,7 @@ SECRET_MARKER = "do-not-leak-7f3a9c"
 @pytest.fixture
 def exploding_stats(monkeypatch):
     def boom(*a, **k):
-        raise RuntimeError(f"driver failure while talking to {SENSITIVE} (marker {SECRET_MARKER})")
+        raise RuntimeError(f"driver failure while talking to {SENSITIVE} (marker {LEAK_MARKER})")
     monkeypatch.setattr(documents_api, "_compute_stats", boom)
 
 
@@ -46,11 +46,11 @@ def test_500_body_and_logs_never_contain_exception_details(client, make_user, ex
     _, h = make_user()
     with caplog.at_level(logging.DEBUG):
         r = client.get(f"{API}/documents/stats", headers={**h, "Origin": ALLOWED_ORIGIN})
-    for leaked in (SENSITIVE, SECRET_MARKER, "driver failure", "RuntimeError", "Traceback", "documents.py"):
+    for leaked in (SENSITIVE, LEAK_MARKER, "driver failure", "RuntimeError", "Traceback", "documents.py"):
         assert leaked not in r.text
     log_text = "\n".join(rec.getMessage() for rec in caplog.records)
     assert "RuntimeError" in log_text and "/api/v1/documents/stats" in log_text   # useful for operators
-    assert SENSITIVE not in log_text and SECRET_MARKER not in log_text               # but no secrets
+    assert SENSITIVE not in log_text and LEAK_MARKER not in log_text               # but no secrets
 
 
 def test_disallowed_origin_still_gets_no_cors_header_on_500(client, make_user, exploding_stats):
