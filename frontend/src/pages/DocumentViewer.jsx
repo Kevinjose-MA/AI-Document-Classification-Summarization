@@ -10,6 +10,7 @@ import { useToast } from "../components/Toast";
 import { DEPARTMENTS, deptLabel } from "../utils/departments";
 import { describeFileError } from "../utils/apiErrors";
 import { saveBlob } from "../utils/files";
+import { summaryNotice, SUMMARY_STATUS } from "../utils/summaryStatus";
 
 // ── Dept color config ────────────────────────────────────
 const DEPT_CFG = {
@@ -344,6 +345,7 @@ export default function DocumentViewer() {
   const isImage   = ["png","jpg","jpeg","webp"].includes(ext);
   const dept      = getDept(doc?.department);
   const confidence = summary?.confidence_score || doc?.ai_confidence;
+  const notice     = summaryNotice(summary);
   const hasClauses = Array.isArray(doc?.clauses) && doc.clauses.length > 0;
 
   if (loading) return (
@@ -581,7 +583,15 @@ export default function DocumentViewer() {
                     </div>
                   ) : (
                     <>
-                      {summary.purpose && (
+                      {notice && (
+                        <div role="status" data-testid="summary-notice"
+                          className={`rounded-lg border p-3 ${notice.tone === "warning" ? "bg-amber-50 border-amber-200 text-amber-900" : "bg-gray-50 border-gray-200 text-gray-700"}`}>
+                          <p className="text-xs font-semibold">{notice.title}</p>
+                          <p className="text-xs mt-0.5">{notice.text}</p>
+                        </div>
+                      )}
+
+                      {summary.purpose && summary.summary_status !== SUMMARY_STATUS.UNAVAILABLE && (
                         <div>
                           <p className="text-[10px] font-mono font-semibold text-gray-400 uppercase tracking-widest mb-2">Purpose</p>
                           <p className="text-sm text-gray-800 leading-relaxed">{summary.purpose}</p>

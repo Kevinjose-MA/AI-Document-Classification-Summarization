@@ -1050,15 +1050,32 @@ def _fallback_summary(text: str) -> dict:
     }
 
 
+# summary_status marks summaries that were NOT written by the AI model, so the UI can say
+# so instead of presenting them as an AI analysis. Absent on normal AI summaries.
+SUMMARY_STATUS_EXTRACTIVE  = "extractive_fallback"   # sentences quoted from the document
+SUMMARY_STATUS_UNAVAILABLE = "unavailable"           # no usable text to summarise
+EXTRACTIVE_NOTE = ("AI summarization was unavailable. The overview and key points below are "
+                   "sentences quoted directly from this document, not an AI-generated summary.")
+
+
+def _summary_unavailable() -> dict:
+    return {
+        "purpose": "Summary unavailable: no readable text could be extracted from this document.",
+        "key_points": [],
+        "risks_or_implications": "",
+        "summary_status": SUMMARY_STATUS_UNAVAILABLE,
+    }
+
+
 def _simple_text_summary(text: str) -> dict:
-    """Deterministic fallback summary when the LLM response is empty or cannot be parsed."""
+    """Deterministic fallback when the LLM is unavailable or its response cannot be used.
+
+    Everything returned is quoted from `text` (the document's own extracted text) and is
+    labelled with summary_status so it is never mistaken for an AI summary.
+    """
     clean = re.sub(r"\s+", " ", text or "").strip()
-    if not clean:
-        return {
-            "purpose": "Unable to generate a summary from the available text.",
-            "key_points": [],
-            "risks_or_implications": ""
-        }
+    if not clean or not re.search(r"[^\W\d_]", clean):   # nothing, or no letters at all
+        return _summary_unavailable()
 
     sentences = re.split(r'(?<=[.!?])\s+', clean)
     purpose = " ".join(sentences[:2]).strip() or clean[:800]
@@ -1068,14 +1085,16 @@ def _simple_text_summary(text: str) -> dict:
     if not key_points:
         key_points = [s.strip() for s in sentences[1:4] if s.strip()][:3]
 
+    # Only a sentence that actually talks about risk is shown as a risk; an arbitrary
+    # sentence must not be presented as one.
     risks = next((s.strip() for s in sentences if any(k in s.lower() for k in ["risk", "implication", "liability", "obligation", "concern", "issue"])), "")
-    if not risks and len(sentences) > 2:
-        risks = sentences[2].strip()
 
     return {
         "purpose": purpose[:800],
         "key_points": key_points[:3],
         "risks_or_implications": risks[:400],
+        "summary_status": SUMMARY_STATUS_EXTRACTIVE,
+        "data_quality_notes": EXTRACTIVE_NOTE,
     }
 
 
@@ -1136,11 +1155,7 @@ def generate_summary(text: str) -> dict:
     truncating to text[:4000] in a single LLM call.
     """
     if not text or len(text.strip()) < 50:
-        return {
-            "purpose": "Insufficient content available.",
-            "key_points": [],
-            "risks_or_implications": ""
-        }
+        return _summary_unavailable()
 
     clean = _clean_extracted_text(text)
     chunks = _chunk_text(clean)
