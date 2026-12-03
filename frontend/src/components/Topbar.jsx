@@ -17,20 +17,26 @@ export default function Topbar({ onSearch, searchValue }) {
     ? user.name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
     : user?.username?.[0]?.toUpperCase() ?? "U";
 
+  const [alertTotal, setAlertTotal]     = useState(0);
+
   useEffect(() => {
-    api.get("/documents")
+    // /documents/stats returns the newest flagged documents the user may view
+    // (needs_attention, max 8) plus the true total across all of them.
+    const MESSAGES = { review: "Needs review", escalated: "Escalated — review overdue" };
+    api.get("/documents/stats")
       .then((r) => {
-        const flagged = (r.data || [])
-          .filter((d) => ["failed","rejected","review"].includes(d.routing_status?.toLowerCase()))
-          .slice(0, 8)
-          .map((d) => ({
+        const flagged = (r.data?.needs_attention || []).map((d) => {
+          const status = d.routing_status?.toLowerCase();
+          return {
             id:      d.id,
             title:   d.filename,
-            type:    ["failed","rejected"].includes(d.routing_status?.toLowerCase()) ? "error" : "warning",
-            message: d.routing_status?.toLowerCase() === "review" ? "Needs review" : "Processing failed",
+            type:    ["failed","rejected"].includes(status) ? "error" : "warning",
+            message: MESSAGES[status] || "Processing failed",
             dept:    d.department,
-          }));
+          };
+        });
         setAlerts(flagged);
+        setAlertTotal(r.data?.needs_attention_total ?? flagged.length);
       })
       .catch(() => {});
   }, []);
@@ -77,7 +83,7 @@ export default function Topbar({ onSearch, searchValue }) {
               <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                 <p className="text-sm font-semibold text-gray-900">Alerts</p>
                 {alerts.length > 0 && (
-                  <span className="text-xs bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded-full font-medium">{alerts.length}</span>
+                  <span className="text-xs bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded-full font-medium">{Math.max(alertTotal, alerts.length)}</span>
                 )}
               </div>
               {alerts.length === 0 ? (

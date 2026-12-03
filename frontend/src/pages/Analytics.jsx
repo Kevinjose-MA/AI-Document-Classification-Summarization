@@ -62,38 +62,49 @@ function StatCard({ title, value, sub, accent = "text-gray-900" }) {
   );
 }
 
+const EMPTY_STATS = {
+  total: 0, by_routing_status: {}, by_department: {}, by_source: {}, by_sensitivity: {},
+  daily: [], last_30_days: 0,
+};
+
+// Sum the server-side counts for a group of routing statuses.
+const sumOf = (counts, keys) => keys.reduce((n, k) => n + (counts?.[k] || 0), 0);
+
 export default function Analytics() {
-  const [docs, setDocs]  = useState([]);
+  // Aggregates come from GET /documents/stats, which counts every document the
+  // user may view (not just one page of the paginated list).
+  const [stats, setStats]  = useState(EMPTY_STATS);
   const [loading, setLoad] = useState(true);
+  const [error, setError]  = useState(false);
 
   useEffect(() => {
-    api.get("/documents").then((r) => setDocs(r.data || [])).catch(console.error).finally(() => setLoad(false));
+    api.get("/documents/stats")
+      .then((r) => setStats({ ...EMPTY_STATS, ...(r.data || {}) }))
+      .catch((e) => { console.error(e); setError(true); })
+      .finally(() => setLoad(false));
   }, []);
 
   const s = useMemo(() => {
-    const total      = docs.length;
-    const ready      = docs.filter((d) => ["ready","processed","completed"].includes(d.routing_status?.toLowerCase())).length;
-    const processing = docs.filter((d) => ["processing","pending"].includes(d.routing_status?.toLowerCase())).length;
-    const failed     = docs.filter((d) => ["failed","rejected"].includes(d.routing_status?.toLowerCase())).length;
-    const review     = docs.filter((d) => d.routing_status?.toLowerCase() === "review").length;
-    const locked     = docs.filter((d) => d.routing_status?.toLowerCase() === "locked").length;
+    const rs         = stats.by_routing_status;
+    const total      = stats.total;
+    const ready      = sumOf(rs, ["ready","processed","completed"]);
+    const processing = sumOf(rs, ["processing","pending"]);
+    const failed     = sumOf(rs, ["failed","rejected"]);
+    const review     = sumOf(rs, ["review"]);
+    const locked     = sumOf(rs, ["locked"]);
 
-    const count = (arr, key) => arr.reduce((m, d) => {
-      const k = d[key]?.toLowerCase() || "unknown"; m[k] = (m[k]||0)+1; return m;
-    }, {});
+    const toArr = (obj) => Object.entries(obj || {}).map(([label,value]) => ({label,value})).sort((a,b)=>b.value-a.value);
 
-    const toArr = (obj) => Object.entries(obj).map(([label,value]) => ({label,value})).sort((a,b)=>b.value-a.value);
+    const byDept   = toArr(stats.by_department);
+    const bySource = toArr(stats.by_source);
+    const bySen    = toArr(stats.by_sensitivity);
 
-    const byDept   = toArr(count(docs, "department"));
-    const bySource = toArr(count(docs, "source"));
-    const bySen    = toArr(count(docs, "sensitivity"));
-
-    const now = new Date();
-    const days = Array.from({length:7}).map((_,i) => {
-      const d = new Date(now); d.setDate(d.getDate()-(6-i));
-      return { label: d.toLocaleDateString("en-GB",{weekday:"short"}), date: d.toDateString(), value: 0 };
-    });
-    docs.forEach((d) => { const slot = days.find((x) => x.date === new Date(d.received_at).toDateString()); if(slot) slot.value++; });
+    // Server buckets by UTC calendar day; label in UTC so bars line up with the buckets.
+    const days = (stats.daily || []).map((d) => ({
+      label: new Date(`${d.date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }),
+      date:  d.date,
+      value: d.count,
+    }));
 
     const SC = { ready:"#10b981", processing:"#3b82f6", review:"#f59e0b", failed:"#ef4444", locked:"#9ca3af" };
     const statusSeg = [{label:"Ready",value:ready,color:SC.ready},{label:"Processing",value:processing,color:SC.processing},
@@ -105,8 +116,8 @@ export default function Analytics() {
 
     return { total, ready, processing, failed, review, locked, byDept, bySource, days, statusSeg, senSeg,
       readyPct: total ? Math.round((ready/total)*100) : 0,
-      avgPerDay: total ? (total/30).toFixed(1) : 0 };
-  }, [docs]);
+      avgPerDay: (stats.last_30_days / 30).toFixed(1) };
+  }, [stats]);
 
   if (loading) return (
     <div className="space-y-4 max-w-[1200px]">
@@ -124,6 +135,12 @@ export default function Analytics() {
         <p className="text-sm text-gray-500 mt-0.5">Document intelligence overview across all ingestion channels.</p>
       </div>
 
+      {error && (
+        <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+          Could not load analytics. Please refresh the page.
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 fade-up d1">
         <StatCard title="Total Documents" value={s.total} sub="All time" />
         <StatCard title="Success Rate" value={`${s.readyPct}%`} sub="Documents ready" accent="text-emerald-600" />
@@ -140,7 +157,7 @@ export default function Analytics() {
               const max = Math.max(...s.days.map((x)=>x.value),1);
               const h   = d.value===0 ? 4 : Math.max(8,(d.value/max)*100);
               return (
-                <div key={d.label} className="flex-1 flex flex-col items-center gap-1">
+                <div key={d.date} className="flex-1 flex flex-col items-center gap-1">
                   <span className="text-xs font-semibold text-gray-600 tabular-nums">{d.value||""}</span>
                   <div className="w-full flex items-end" style={{height:"80px"}}>
                     <div className="w-full rounded-t-md bg-blue-500 transition-all duration-700"
