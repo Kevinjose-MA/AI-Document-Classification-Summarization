@@ -664,10 +664,36 @@ def detect_department(text: str, filename: str) -> str:
     return classify_department(text, filename)["department"]
 
 
+# Résumé/CV recognition. A software engineer's CV is full of the engineering keywords
+# ("api", "database", "code", ...), so keyword counting alone routed CVs to engineering.
+# A document counts as a CV only with BOTH an explicit marker (as a whole word, accents
+# ignored) in the filename or opening text AND at least two typical CV section words,
+# so a notice that merely asks applicants to "attach a resume" is not caught by it.
+_RESUME_MARKER = re.compile(r"\b(resume|curriculum vitae|cv)\b")
+_RESUME_SECTIONS = ("experience", "education", "skills", "projects", "employment", "objective")
+_RESUME_OPENING_CHARS = 300
+
+
+def _fold_accents(s: str) -> str:
+    import unicodedata
+    decomposed = unicodedata.normalize("NFKD", s or "")
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
+
+
+def _looks_like_resume(text: str, filename: str) -> bool:
+    name = _fold_accents(re.sub(r"[_\-.]+", " ", filename or ""))
+    opening = _fold_accents((text or "")[:_RESUME_OPENING_CHARS])
+    if not (_RESUME_MARKER.search(name) or _RESUME_MARKER.search(opening)):
+        return False
+    body = _fold_accents(text or "")
+    return sum(1 for s in _RESUME_SECTIONS if re.search(rf"\b{s}\b", body)) >= 2
+
+
 def classify_department(text: str, filename: str) -> dict:
     """
     Same decision as detect_department, plus how it was reached (for routing and
     evaluation). `method` is one of:
+      document_type    the document is a résumé/CV -> hr (see _looks_like_resume)
       keyword          clear keyword winner (>= 3 hits and >= 2x the runner-up)
       llm              Gemini chose from the department allowlist
       keyword_fallback Gemini unavailable/invalid; best keyword match used
@@ -684,6 +710,9 @@ def classify_department(text: str, filename: str) -> dict:
 
     def result(dept, method):
         return {"department": dept, "method": method, "keyword_scores": dict(scores)}
+
+    if _looks_like_resume(text, filename):
+        return result("hr", "document_type")
 
     if scores:
         top_dept  = max(scores, key=lambda d: scores[d])

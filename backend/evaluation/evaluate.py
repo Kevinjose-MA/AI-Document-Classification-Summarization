@@ -14,7 +14,7 @@ from evaluation.dataset import Dataset, summarize
 
 TARGET_RISKS = (0.05, 0.10)
 OCR_METHODS = ("gemini_ocr", "mixed", "local_ocr_fallback")
-PREDICTION_SOURCES = {"keyword": "classifier", "llm": "classifier",
+PREDICTION_SOURCES = {"keyword": "classifier", "llm": "classifier", "document_type": "classifier",
                       "keyword_fallback": "keyword_fallback", "default": "default_general",
                       "not_classified": "unclassified", None: "unclassified"}
 POLICY_NOTE = ("Risk-coverage curves and dev-chosen thresholds evaluate a HYPOTHETICAL policy "
