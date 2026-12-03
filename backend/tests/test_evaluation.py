@@ -456,3 +456,41 @@ def test_cli_rejects_unsafe_run_name():
 
 def test_leakage_check_on_synthetic_dataset_is_clean():
     assert leakage_problems(load_dataset(SYNTHETIC, check_leakage=False)) == []
+
+
+# ── Evaluation CLI placeholder environment (GitGuardian finding on c5f8b01) ──
+
+_PLACEHOLDER_VARS = ("MONGO_URI", "DB_NAME", "SECRET_KEY", "CREDENTIAL_ENCRYPTION_KEY")
+
+
+def test_hermetic_env_generates_values_that_pass_app_config_validation(monkeypatch):
+    from app.core.config import load_settings
+    from evaluation.cli import _hermetic_env
+    for k in _PLACEHOLDER_VARS:
+        monkeypatch.delenv(k, raising=False)
+    _hermetic_env()
+    import os
+    load_settings(os.environ)                     # raises if any placeholder is invalid
+    assert os.environ["MONGO_URI"].startswith("mongodb://evaluation.invalid")
+    first = os.environ["CREDENTIAL_ENCRYPTION_KEY"]
+    for k in ("SECRET_KEY", "CREDENTIAL_ENCRYPTION_KEY"):
+        monkeypatch.delenv(k)
+    _hermetic_env()
+    assert os.environ["CREDENTIAL_ENCRYPTION_KEY"] != first   # per-process, not a fixed key
+
+
+def test_hermetic_env_never_overrides_existing_values(monkeypatch):
+    from evaluation.cli import _hermetic_env
+    for k in _PLACEHOLDER_VARS:
+        monkeypatch.setenv(k, f"preset-{k}")
+    _hermetic_env()
+    import os
+    assert all(os.environ[k] == f"preset-{k}" for k in _PLACEHOLDER_VARS)
+
+
+def test_evaluation_sources_contain_no_key_shaped_literals():
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1] / "evaluation"
+    key_shaped = re.compile(r"""["'][A-Za-z0-9_-]{43}=["']|AIza[0-9A-Za-z_-]{30,}|mongodb(\+srv)?://[^/"'\s]*:[^"'\s]*@""")
+    offenders = [p.name for p in root.rglob("*.py") if key_shaped.search(p.read_text(encoding="utf-8"))]
+    assert offenders == []

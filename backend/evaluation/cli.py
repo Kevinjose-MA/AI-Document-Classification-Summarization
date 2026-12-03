@@ -33,12 +33,23 @@ def _run_dir(name: str) -> pathlib.Path:
 def _hermetic_env():
     """The evaluation never needs MongoDB. Inert placeholders (set only if unset) keep app
     imports from failing config validation; nothing connects to them. Gemini keys are read
-    the same way the app reads them (environment, or backend/.env via app.services.llm)."""
-    placeholders = {"MONGO_URI": "mongodb://evaluation.invalid:1/unused", "DB_NAME": "evaluation_unused",
-                    "SECRET_KEY": "evaluation-placeholder-secret-not-used-0000",
-                    "CREDENTIAL_ENCRYPTION_KEY": "ZXZhbHVhdGlvbi1wbGFjZWhvbGRlci1rZXktMDAwMDA="}
+    the same way the app reads them (environment, or backend/.env via app.services.llm).
+
+    SECRET_KEY and CREDENTIAL_ENCRYPTION_KEY must pass the app's startup validation (a
+    Fernet key is necessarily key-shaped), so they are generated per process instead of
+    being stored as literals: nothing secret-looking lives in source, and the values are
+    discarded when the process exits. The evaluation never signs tokens or encrypts data."""
+    import secrets
+
+    from cryptography.fernet import Fernet
+
+    placeholders = {"MONGO_URI": "mongodb://evaluation.invalid:1/unused", "DB_NAME": "evaluation_unused"}
     for k, v in placeholders.items():
         os.environ.setdefault(k, v)
+    if not os.environ.get("SECRET_KEY"):
+        os.environ["SECRET_KEY"] = secrets.token_urlsafe(48)
+    if not os.environ.get("CREDENTIAL_ENCRYPTION_KEY"):
+        os.environ["CREDENTIAL_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 
 
 def cmd_validate(args) -> int:
