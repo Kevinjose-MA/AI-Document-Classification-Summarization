@@ -1,12 +1,15 @@
 // src/pages/DocumentViewer.jsx
 import { useParams, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import api, { API_BASE } from "../api/axios";
+import api from "../api/axios";
 import ChatBox from "../components/ChatBox";
+import { CHAT_ENABLED } from "../config/features";
 import StatusBadge from "../components/StatusBadge";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { DEPARTMENTS, deptLabel } from "../utils/departments";
+import { describeFileError } from "../utils/apiErrors";
+import { saveBlob } from "../utils/files";
 
 // ── Dept color config ────────────────────────────────────
 const DEPT_CFG = {
@@ -273,13 +276,29 @@ export default function DocumentViewer() {
     finally { setDeleting(false); setConfirmOpen(false); }
   };
 
-  // Regular download
-  const handleDownload = () => {
+  // Regular download. The file is fetched through the authenticated API client (the
+  // browser cannot attach the Bearer token to a plain link or window.open), then saved.
+  const [fileBusy, setFileBusy] = useState(false);
+  const handleDownload = async () => {
     if (doc?.encrypted_external || doc?.routing_status?.toLowerCase() === "locked") {
       setShowPwdModal(true);
-    } else {
-      window.open(fileUrl, "_blank");
+      return;
     }
+    if (fileBusy) return;
+    try {
+      setFileBusy(true);
+      const res = await api.get(`/documents/${id}/download`, { responseType: "blob" });
+      saveBlob(res.data, doc.filename);
+      toast("Download started", "success");
+    } catch (err) {
+      toast(describeFileError(err), "error");
+    } finally { setFileBusy(false); }
+  };
+
+  // Open the already-fetched (authenticated) preview in a new tab; without one, download.
+  const handleOpenInNewTab = () => {
+    if (previewUrl) window.open(previewUrl, "_blank", "noopener");
+    else handleDownload();
   };
 
   // Password-protected download
@@ -323,7 +342,6 @@ export default function DocumentViewer() {
   const ext       = doc?.filename?.split(".").pop()?.toLowerCase();
   const isPDF     = ext === "pdf";
   const isImage   = ["png","jpg","jpeg","webp"].includes(ext);
-  const fileUrl   = `${API_BASE}/documents/${id}/preview`;
   const dept      = getDept(doc?.department);
   const confidence = summary?.confidence_score || doc?.ai_confidence;
   const hasClauses = Array.isArray(doc?.clauses) && doc.clauses.length > 0;
@@ -454,9 +472,17 @@ export default function DocumentViewer() {
             <div className="px-4 py-3 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Document Preview</span>
               {ext && !previewError && (isPDF || isImage) && (
-                <span className="text-[10px] font-mono text-gray-400 bg-white border border-gray-200 px-2 py-0.5 rounded">
-                  {ext.toUpperCase()}
-                </span>
+                <div className="flex items-center gap-2">
+                  {previewUrl && !isLocked && (
+                    <button onClick={handleOpenInNewTab}
+                      className="text-[11px] font-medium text-blue-600 hover:text-blue-700 transition cursor-pointer">
+                      Open in new tab ↗
+                    </button>
+                  )}
+                  <span className="text-[10px] font-mono text-gray-400 bg-white border border-gray-200 px-2 py-0.5 rounded">
+                    {ext.toUpperCase()}
+                  </span>
+                </div>
               )}
             </div>
 
@@ -481,9 +507,9 @@ export default function DocumentViewer() {
               ) : previewError ? (
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16">
                   <p className="text-sm text-gray-500">Preview unavailable</p>
-                  <button onClick={() => window.open(fileUrl, "_blank")}
-                    className="text-sm text-blue-600 hover:text-blue-700 font-medium transition cursor-pointer">
-                    Open in new tab →
+                  <button onClick={handleDownload} disabled={fileBusy}
+                    className="text-sm text-blue-600 hover:text-blue-700 font-medium transition cursor-pointer disabled:opacity-50">
+                    {fileBusy ? "Downloading…" : "Download file →"}
                   </button>
                 </div>
               ) : isPDF ? (
@@ -495,9 +521,9 @@ export default function DocumentViewer() {
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16">
                   <p className="text-sm text-gray-500">Preview not available for .{ext} files</p>
-                  <button onClick={() => window.open(fileUrl, "_blank")}
-                    className="text-sm text-blue-600 hover:text-blue-700 font-medium transition cursor-pointer">
-                    Download to view →
+                  <button onClick={handleDownload} disabled={fileBusy}
+                    className="text-sm text-blue-600 hover:text-blue-700 font-medium transition cursor-pointer disabled:opacity-50">
+                    {fileBusy ? "Downloading…" : "Download to view →"}
                   </button>
                 </div>
               )}
@@ -513,7 +539,8 @@ export default function DocumentViewer() {
                 { id: "summary",  label: "AI Analysis" },
                 { id: "metadata", label: "Metadata"    },
                 ...(hasClauses ? [{ id: "clauses", label: `Clauses (${doc.clauses.length})` }] : []),
-                { id: "chat", label: "Chat" },
+                // Chat is switched off for this version (config/features.js).
+                ...(CHAT_ENABLED ? [{ id: "chat", label: "Chat" }] : []),
               ].map((tab) => (
                 <button key={tab.id} onClick={() => setActiveTab(tab.id)}
                   className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
@@ -597,7 +624,7 @@ export default function DocumentViewer() {
             )}
 
             {/* Chat tab */}
-            {activeTab === "chat" && (
+            {CHAT_ENABLED && activeTab === "chat" && (
               <div className="fade-up">
                 <div className="p-0">
                   {/* Lazy load chat component to keep changes minimal */}

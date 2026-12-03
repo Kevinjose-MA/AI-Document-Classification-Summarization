@@ -140,6 +140,14 @@ def client():
 
 
 @pytest.fixture
+def chat_enabled(monkeypatch):
+    """Chat is disabled in this build (app/core/features.py); tests of the preserved
+    chat implementation switch it on for their own duration only."""
+    from app.core import features
+    monkeypatch.setattr(features, "CHAT_ENABLED", True)
+
+
+@pytest.fixture
 def make_user():
     """Create a user directly in the DB and return (user, auth_headers)."""
     from app.api.auth import hash_password, create_token

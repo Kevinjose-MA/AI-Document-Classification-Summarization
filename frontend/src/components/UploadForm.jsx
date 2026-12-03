@@ -3,6 +3,7 @@ import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { useToast } from "./Toast";
+import { describeUploadError } from "../utils/apiErrors";
 
 // Must match backend app/services/file_validation.py ALLOWED_EXTENSIONS / MAX_UPLOAD_MB.
 const ACCEPTED = ".pdf,.docx,.txt,.csv,.eml,.png,.jpg,.jpeg";
@@ -64,7 +65,7 @@ export default function UploadForm({ onUpload }) {
         setDuplicate(d);
         setFile(null);
       } else {
-        toast(err.response?.data?.detail || "Upload failed. Please try again.", "error");
+        toast(describeUploadError(err), "error");
       }
     } finally { setLoading(false); }
   };
