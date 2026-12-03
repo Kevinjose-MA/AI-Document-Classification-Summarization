@@ -1,0 +1,6 @@
+TECHNICAL SPECIFICATION (SYNTHETIC SAMPLE)
+Document No: SYN/ENG/2024/021
+System: Passenger information display controller
+The controller polls the central database every 5 seconds through a REST API.
+Display refresh must complete within 800 milliseconds.
+Implementation of the firmware update is scheduled for version 2.4.

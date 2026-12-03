@@ -4,18 +4,13 @@ import { useNavigate, Link } from "react-router-dom";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 
-const ROLES = [
-  { value: "user",        label: "General User"      },
-  { value: "hr",          label: "Human Resources"   },
-  { value: "finance",     label: "Finance"           },
-  { value: "legal",       label: "Legal"             },
-  { value: "engineering", label: "Engineering"       },
-];
+// Self-registration never selects a role or department: the server always creates a
+// plain user account and an administrator assigns department access afterwards.
 
 export default function Register() {
   const navigate = useNavigate();
   const { login } = useAuth();
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "user" });
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -27,7 +22,7 @@ export default function Register() {
     if (!name || !email || !password) { setError("All fields are required."); return; }
     try {
       setLoading(true); setError("");
-      const res = await api.post("/auth/register", form);
+      const res = await api.post("/auth/register", { name, email, password });
       // Auto-login the new user so they land in the platform
       if (res.data?.token) {
         login(res.data.token);
@@ -88,14 +83,9 @@ export default function Register() {
               </div>
             ))}
 
-            <div>
-              <label className="text-[12px] font-semibold text-[#4A5568] block mb-1">Department / Role</label>
-              <select name="role" value={form.role} onChange={set}
-                className="w-full border border-[#DDE3EE] rounded-xl px-4 py-2.5 text-[13px] bg-white
-                           focus:outline-none focus:ring-2 focus:ring-[#00C2D4]/40 text-[#4A5568] transition">
-                {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-              </select>
-            </div>
+            <p className="text-[12px] text-[#8896A8] bg-[#F0F4FA] border border-[#DDE3EE] rounded-xl px-3 py-2.5">
+              New accounts start with general access. An administrator will assign your department.
+            </p>
 
             <button type="submit" disabled={loading}
               className={`w-full py-2.5 rounded-xl text-[13px] font-semibold transition-all duration-150 mt-1

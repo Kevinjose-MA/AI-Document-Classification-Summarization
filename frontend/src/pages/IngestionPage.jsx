@@ -8,8 +8,8 @@ import { useToast } from "../components/Toast";
 const SOURCE_CONFIG = {
   email:      { label: "Email (IMAP)",   icon: "✉️",  manual: false, canSync: true,  accept: null,
                 desc: "Auto-ingest attachments from a connected Gmail / IMAP inbox" },
-  maximo:     { label: "Maximo Export",  icon: "🏗️",  manual: true,  canSync: false, accept: ".csv,.xlsx,.xls,.pdf",
-                desc: "Upload CSV, Excel or PDF exports from IBM Maximo" },
+  maximo:     { label: "Maximo Export",  icon: "🏗️",  manual: true,  canSync: false, accept: ".csv,.pdf",
+                desc: "Upload CSV or PDF exports from IBM Maximo (convert Excel to CSV)" },
   sharepoint: { label: "SharePoint",     icon: "☁️",  manual: false, canSync: true,  accept: null,
                 desc: "Sync documents from a SharePoint folder (OAuth required)" },
   cloud_link: { label: "Cloud Link",     icon: "🔗",  manual: true,  canSync: false, accept: null,

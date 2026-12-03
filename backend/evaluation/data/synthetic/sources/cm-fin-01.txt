@@ -1,0 +1,6 @@
+Payment reminder / പേയ്മെന്റ് ഓർമ്മപ്പെടുത്തൽ (SYNTHETIC SAMPLE)
+Invoice No: SYN/FIN/2024/0455
+തുക: Rs. 42,800
+Due date: 30-06-2024
+ദയവായി due date-ന് മുമ്പ് payment പൂർത്തിയാക്കുക.
+Accounts Section

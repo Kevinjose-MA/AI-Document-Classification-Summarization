@@ -7,7 +7,11 @@ import asyncio
 
 from app.models.ingestion_source import IngestionSourceModel, SourceStatus, SourceType
 from app.api.auth import get_current_user          # ← single import, returns dict
+from app.core.constants import DEPARTMENTS
 from app.services.ingestion import ingest_bytes
+from app.services.file_validation import ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES, read_upload_limited
+from app.core.net_safety import FetchError, UnsafeURLError, safe_fetch, validate_url
+import os
 
 router = APIRouter(prefix="/ingestion-sources", tags=["Ingestion Sources"])
 
@@ -24,8 +28,17 @@ class CreateSourceRequest(BaseModel):
 def _check_dept_access(user: dict, department: str):
     if user.get("role") == "admin":
         return
-    if user.get("role", "").lower() != department.lower():
+    if (department or "").lower() not in set(user.get("departments") or []):
         raise HTTPException(status_code=403, detail="Access denied: different department.")
+
+
+def _check_source_access(user: dict, src) -> None:
+    """Email sources are personal (creator only, not even admin); others are departmental."""
+    if src.type == SourceType.EMAIL:
+        if src.created_by != str(user.get("user_id", "")):
+            raise HTTPException(status_code=404, detail="Source not found")
+        return
+    _check_dept_access(user, src.department)
 
 
 # ── LIST ──────────────────────────────────────────────────
@@ -48,7 +61,7 @@ def _do_list_sources(user: dict):
     else:
         # Dept users see their dept's non-email sources + their own email source
         dept_sources = list(IngestionSourceModel.objects(
-            department=role,
+            department__in=list(user.get("departments") or []),
             type__ne=SourceType.EMAIL,
         ).order_by("-created_at"))
         own_email = list(IngestionSourceModel.objects(
@@ -70,8 +83,21 @@ async def create_source(
     body: CreateSourceRequest,
     user: dict = Depends(get_current_user),          # ← dict, not str
 ):
-    if user.get("role") != "admin":
-        body.department = user.get("role", "general").lower()
+    requested = (body.department or "").lower()
+    user_depts = list(user.get("departments") or [])
+    if body.type == SourceType.EMAIL:
+        # Personal source: department is just a routing hint.
+        if requested not in DEPARTMENTS:
+            requested = user_depts[0] if user_depts else "general"
+    elif user.get("role") != "admin":
+        if requested not in user_depts:
+            if len(user_depts) == 1 and not requested:
+                requested = user_depts[0]
+            else:
+                raise HTTPException(403, "You can only create sources for your own department.")
+    if requested not in DEPARTMENTS:
+        raise HTTPException(422, f"Invalid department. Choose from: {list(DEPARTMENTS)}")
+    body.department = requested
 
     auto_sync = body.type in (SourceType.EMAIL, SourceType.SHAREPOINT)
     is_manual = body.type in (SourceType.MAXIMO, SourceType.WHATSAPP, SourceType.SCAN, SourceType.CLOUD_LINK)
@@ -96,7 +122,7 @@ async def get_source(source_id: str, user: dict = Depends(get_current_user)):
     src = await asyncio.to_thread(lambda: IngestionSourceModel.objects(pk=source_id).first())
     if not src:
         raise HTTPException(404, "Ingestion source not found")
-    _check_dept_access(user, src.department)
+    _check_source_access(user, src)
     return src.to_dict()
 
 
@@ -106,7 +132,7 @@ async def delete_source(source_id: str, user: dict = Depends(get_current_user)):
     src = await asyncio.to_thread(lambda: IngestionSourceModel.objects(pk=source_id).first())
     if not src:
         raise HTTPException(404, "Source not found")
-    _check_dept_access(user, src.department)
+    _check_source_access(user, src)
 
     # SECURITY: Only the creator of an email source can delete it.
     # Admin cannot delete another user's email source.
@@ -143,12 +169,12 @@ async def upload_to_source(
     src = await asyncio.to_thread(lambda: IngestionSourceModel.objects(pk=source_id).first())
     if not src:
         raise HTTPException(404, "Source not found")
-    _check_dept_access(user, src.department)
+    _check_source_access(user, src)
     if not src.is_manual:
         raise HTTPException(400, "This source does not support manual upload")
 
+    file_bytes = await read_upload_limited(file)
     await asyncio.to_thread(_mark_syncing, src)
-    file_bytes = await file.read()
 
     # Map source type to a human-readable purpose
     PURPOSE_MAP = {
@@ -171,6 +197,9 @@ async def upload_to_source(
         )
         await asyncio.to_thread(_mark_success, src)
         return {"message": "File ingested via " + src.type, "source_id": source_id, "document": result}
+    except HTTPException as e:
+        await asyncio.to_thread(_mark_error, src, str(e.detail))
+        raise  # keep 409/413/415 etc. instead of masking them as 500
     except Exception as e:
         await asyncio.to_thread(_mark_error, src, str(e))
         raise HTTPException(500, f"Ingestion failed: {str(e)}")
@@ -188,29 +217,63 @@ async def ingest_cloud_link(
         raise HTTPException(404, "Source not found")
     if src.type != SourceType.CLOUD_LINK:
         raise HTTPException(400, "This source is not a cloud link type")
-    _check_dept_access(user, src.department)
+    _check_source_access(user, src)
 
-    import httpx
+    # Static URL policy first, so obviously unsafe input never marks the source as syncing.
+    try:
+        validate_url(url)
+    except UnsafeURLError as e:
+        raise HTTPException(400, f"URL not allowed: {e}")
+
     await asyncio.to_thread(_mark_syncing, src)
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-        filename = url.split("/")[-1].split("?")[0] or "cloud_document"
+        fetched = await asyncio.to_thread(safe_fetch, url, MAX_UPLOAD_BYTES)
+        filename = _filename_for_link(fetched)
         result = await asyncio.to_thread(
             ingest_bytes,
-            resp.content,
+            fetched.content,
             filename,
             str(user.get("user_id", "")),
-            f"Document from cloud link: {url}",
-            content_type,
+            "Document from cloud link",
+            None,            # content type is derived from validated bytes, never the remote header
             "cloud_link",
         )
         await asyncio.to_thread(_mark_success, src)
         return {"message": "Cloud link ingested", "document": result}
-    except Exception as e:
+    except UnsafeURLError as e:      # e.g. DNS answered with a private address, or unsafe redirect
+        await asyncio.to_thread(_mark_error, src, "URL not allowed")
+        raise HTTPException(400, f"URL not allowed: {e}")
+    except FetchError as e:
         await asyncio.to_thread(_mark_error, src, str(e))
-        raise HTTPException(500, f"Cloud link ingestion failed: {str(e)}")
+        raise HTTPException(502, f"Could not fetch the document: {e}")
+    except HTTPException as e:       # 409 / 413 / 415 from ingestion
+        await asyncio.to_thread(_mark_error, src, str(e.detail))
+        raise
+    except Exception:
+        await asyncio.to_thread(_mark_error, src, "Ingestion failed")
+        raise HTTPException(500, "Cloud link ingestion failed")
+
+
+_TYPE_TO_EXT = {
+    "application/pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "text/plain": ".txt",
+    "text/csv": ".csv",
+    "image/png": ".png",
+    "image/jpeg": ".jpeg",
+}
+
+
+def _filename_for_link(fetched) -> str:
+    """Name from the final URL path; if it has no supported extension, infer one from
+    the response type. The bytes are still signature-checked in ingest_file."""
+    from urllib.parse import unquote, urlsplit
+    name = unquote(urlsplit(fetched.url).path.rsplit("/", 1)[-1]) or "cloud_document"
+    name = "".join(c for c in name if c.isalnum() or c in " ._-")[:150] or "cloud_document"
+    if os.path.splitext(name)[1].lower() not in ALLOWED_EXTENSIONS:
+        ctype = (fetched.headers.get("content-type") or "").split(";")[0].strip().lower()
+        name += _TYPE_TO_EXT.get(ctype, "")
+    return name
 
 
 # ── TRIGGER SYNC ──────────────────────────────────────────
@@ -219,7 +282,7 @@ async def trigger_sync(source_id: str, user: dict = Depends(get_current_user)):
     src = await asyncio.to_thread(lambda: IngestionSourceModel.objects(pk=source_id).first())
     if not src:
         raise HTTPException(404, "Source not found")
-    _check_dept_access(user, src.department)
+    _check_source_access(user, src)
 
     if src.type == SourceType.EMAIL:
         user_id = str(user.get("user_id", ""))
@@ -281,7 +344,7 @@ def _run_imap_sync(cred, user_id: str, src) -> int:
     import email as email_lib
     from email.header import decode_header
 
-    SUPPORTED_EXTS = {".pdf", ".docx", ".doc", ".xlsx", ".xls", ".png", ".jpg", ".jpeg"}
+    SUPPORTED_EXTS = ALLOWED_EXTENSIONS  # single source of truth: file_validation.py
     ingested = 0
 
     # Final safety check — bail if credential was deactivated between trigger and execution

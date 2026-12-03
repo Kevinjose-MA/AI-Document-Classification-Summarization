@@ -3,23 +3,38 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { isAdmin } from "../utils/auth";
+import { DEPARTMENTS, deptLabel } from "../utils/departments";
+import { useToast } from "../components/Toast";
 
 const ROLES = ["admin", "hr", "engineering", "finance", "legal", "operations", "compliance", "user"];
 
 function EditModal({ user, onClose, onSaved }) {
-  const [form, setForm] = useState({ role: user.role || "user", is_active: user.is_active ?? true });
+  const toast = useToast();
+  const [form, setForm] = useState({
+    role: user.role || "user",
+    is_active: user.is_active ?? true,
+    departments: [...(user.departments || [])],
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const toggleDept = (d) =>
+    setForm((p) => ({
+      ...p,
+      departments: p.departments.includes(d) ? p.departments.filter((x) => x !== d) : [...p.departments, d],
+    }));
 
   const save = async () => {
     try {
       setSaving(true);
       setError("");
       await api.patch(`/auth/users/${user.id}`, form);
+      toast("User updated", "success");
       onSaved();
       onClose();
     } catch (err) {
-      setError(err.response?.data?.detail || "Failed to update user.");
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Failed to update user.");
     } finally {
       setSaving(false);
     }
@@ -77,6 +92,33 @@ function EditModal({ user, onClose, onSaved }) {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1.5">Departments</label>
+            <div className="flex flex-wrap gap-1.5">
+              {DEPARTMENTS.map((d) => {
+                const on = form.departments.includes(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggleDept(d)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md border transition ${
+                      on
+                        ? "bg-blue-50 border-blue-200 text-blue-700"
+                        : "bg-white border-gray-200 text-gray-500 hover:bg-gray-50"
+                    }`}
+                  >
+                    {deptLabel(d)}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1.5">
+              Members can view, review and reassign documents routed to these departments.
+            </p>
           </div>
         </div>
 
@@ -155,6 +197,7 @@ export default function UsersPage() {
                 <tr className="bg-gray-50 border-b border-gray-200">
                   <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">User</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Role</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Departments</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Joined</th>
                   <th className="px-4 py-3" />
@@ -176,6 +219,19 @@ export default function UsersPage() {
                     </td>
                     <td className="px-4 py-3.5">
                       <span className="text-sm text-gray-700 capitalize">{u.role || "user"}</span>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {u.departments?.length ? (
+                        <div className="flex flex-wrap gap-1">
+                          {u.departments.map((d) => (
+                            <span key={d} className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-gray-100 text-gray-600 border border-gray-200">
+                              {deptLabel(d)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-gray-400">None</span>
+                      )}
                     </td>
                     <td className="px-4 py-3.5">
                       <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium border ${

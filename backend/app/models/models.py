@@ -9,6 +9,8 @@ from mongoengine import (
 )
 from datetime import datetime
 
+from app.core.constants import ROLES
+
 
 class UserModel(Document):
     email      = StringField(required=True, unique=True)
@@ -16,7 +18,7 @@ class UserModel(Document):
     name       = StringField()
     username   = StringField(unique=True, required=True)
     role       = StringField(
-        choices=["admin", "hr", "legal", "engineering", "finance", "user"],
+        choices=ROLES,  # app.core.constants — kept in sync with admin validation
         default="user"
     )
     departments = ListField(StringField(), default=[])

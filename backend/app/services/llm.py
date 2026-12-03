@@ -60,15 +60,22 @@ class APIKeyManager:
             
             # All keys on cooldown, return the one with earliest cooldown
             earliest_key = min(self.key_cooldowns.items(), key=lambda x: x[1])[0]
-            print(f"{self.logger_prefix} All keys on cooldown, using {earliest_key[:20]}...")
+            print(f"{self.logger_prefix} All keys on cooldown, using {self.label(earliest_key)}")
             return earliest_key
     
+    def label(self, key) -> str:
+        """Log-safe name for a key: its position only, never any part of its value."""
+        try:
+            return f"key #{self.keys.index(key) + 1}"
+        except ValueError:
+            return "key #?"
+
     def mark_quota_exceeded(self, key: str, cooldown_minutes: int = 60):
         """Mark a key as quota-exceeded for a period."""
         with self.lock:
             cooldown_until = datetime.now() + timedelta(minutes=cooldown_minutes)
             self.key_cooldowns[key] = cooldown_until
-            print(f"{self.logger_prefix} Key {key[:20]}... on cooldown until {cooldown_until}")
+            print(f"{self.logger_prefix} {self.label(key)} on cooldown until {cooldown_until}")
     
     def rotate_key(self):
         """Move to next available key."""
@@ -77,6 +84,18 @@ class APIKeyManager:
 
 
 api_key_manager = APIKeyManager()
+
+
+def safe_error(exc) -> str:
+    """Exception text for logs with every configured API key (and long fragments of
+    it) removed. Credentials must never reach stdout or log files."""
+    text = f"{type(exc).__name__}: {exc}" if isinstance(exc, BaseException) else str(exc)
+    for key in api_key_manager.keys:
+        if key and len(key) >= 8:
+            text = text.replace(key, "<redacted>")
+            for n in (20, 12, 8):
+                text = text.replace(key[:n], "<redacted>")
+    return text
 genai_models = {}  # Cache models per key
 model_lock = threading.Lock()
 
@@ -134,7 +153,7 @@ def query_mistral_with_clauses(question: str, clauses: list) -> dict:
         }
 
     except Exception as e:
-        print(f"❌ LLM Error (single): {e}")
+        print(f"❌ LLM Error (single): {safe_error(e)}")
         return {
             "answer": "LLM processing error. Please try again.",
             "supporting_clause": "None",
@@ -167,7 +186,7 @@ def query_mistral_batch(questions: list, clauses: list) -> dict:
         return {f"Q{i+1}": "Invalid or incomplete answer." for i in range(len(questions))}
 
     except Exception as e:
-        print(f"❌ LLM Error (batch): {e}")
+        print(f"❌ LLM Error (batch): {safe_error(e)}")
         return {f"Q{i+1}": "LLM processing error." for i in range(len(questions))}
 
 
@@ -180,8 +199,9 @@ async def warmup_llm():
           "Q1": { "answer": "Sample answer", "clauses": "Relevant clauses here" }
         }
         """
+        model, _ = get_genai_model()
         response = await asyncio.to_thread(
-            get_genai_model().generate_content,
+            model.generate_content,
             contents=[{"role": "user", "parts": [prompt]}],
             generation_config={"response_mime_type": "application/json"},
         )
@@ -189,7 +209,7 @@ async def warmup_llm():
         if hasattr(response, "usage_metadata"):
             print(f"🔢 Warmup token usage: {response.usage_metadata.total_token_count}")
     except Exception as e:
-        print(f"❌ Gemini warmup failed: {e}")
+        print(f"❌ Gemini warmup failed: {safe_error(e)}")
 
 
 async def call_llm_batch(prompts: List[str]) -> Dict[str, Dict[str, str]]:
@@ -197,8 +217,9 @@ async def call_llm_batch(prompts: List[str]) -> Dict[str, Dict[str, str]]:
 
     for offset, prompt in enumerate(prompts):
         try:
+            model, _ = get_genai_model()
             response = await asyncio.to_thread(
-                get_genai_model().generate_content,
+                model.generate_content,
                 contents=[{"role": "user", "parts": [prompt]}],
                 generation_config={"response_mime_type": "application/json"},
             )
@@ -225,7 +246,7 @@ async def call_llm_batch(prompts: List[str]) -> Dict[str, Dict[str, str]]:
                 print(f"🔢 Tokens used in batch {offset + 1}: {response.usage_metadata.total_token_count}")
 
         except Exception as e:
-            print(f"❌ Gemini batch {offset + 1} failed:", e)
+            print(f"❌ Gemini batch {offset + 1} failed:", safe_error(e))
             for i in range(len(prompts)):
                 results[f"Q{offset + i + 1}"] = {"answer": "An error occurred while generating the answer."}
 
@@ -302,12 +323,12 @@ def generate_text_completion(
                     api_key_manager.rotate_key()
                     continue
             
-            print(f"❌ LLM error in generate_text_completion (attempt {attempt+1}/{max_retries}): {e}")
+            print(f"❌ LLM error in generate_text_completion (attempt {attempt+1}/{max_retries}): {safe_error(e)}")
             
             if attempt < max_retries - 1:
                 import time
                 time.sleep(0.5)  # Brief delay before retry
                 continue
     
-    print(f"❌ All retries exhausted. Last error: {last_error}")
+    print(f"❌ All retries exhausted. Last error: {safe_error(last_error)}")
     return ""

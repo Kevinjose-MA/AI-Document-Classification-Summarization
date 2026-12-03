@@ -4,8 +4,9 @@ import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { useToast } from "./Toast";
 
-const ACCEPTED = ".pdf,.docx,.doc,.xlsx,.xls,.png,.jpg,.jpeg,.csv,.txt";
-const MAX_MB   = 50;
+// Must match backend app/services/file_validation.py ALLOWED_EXTENSIONS / MAX_UPLOAD_MB.
+const ACCEPTED = ".pdf,.docx,.txt,.csv,.eml,.png,.jpg,.jpeg";
+const MAX_MB   = 25;
 
 function FileBadge({ filename }) {
   const ext = (filename?.split(".").pop() || "").toLowerCase();

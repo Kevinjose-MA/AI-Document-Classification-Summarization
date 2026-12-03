@@ -20,60 +20,32 @@ function KpiCard({ title, value, icon, trend, delay }) {
 export default function Dashboard() {
   const navigate = useNavigate();
   const { search } = useOutletContext() || {};
-  const [documents, setDocuments] = useState([]);
+  const [documents, setDocuments] = useState([]);   // the 8 most recent, for the table
+  const [stats, setStats]         = useState(null); // server-side totals for the KPI cards
   const [loading, setLoading]     = useState(true);
-  const [totalCount, setTotalCount] = useState(0);
 
   useEffect(() => {
-    const fetchAllDocuments = async () => {
-      try {
-        let page = 1;
-        let allDocs = [];
-        let total = 0;
-
-        while (true) {
-          const res = await api.get(`/documents?per_page=50&page=${page}`);
-          const data = res.data;
-
-          if (Array.isArray(data)) {
-            allDocs = data;
-            total = data.length;
-            break;
-          }
-
-          const docs = data.results || [];
-          total = data.total || 0;
-
-          allDocs = [...allDocs, ...docs];
-
-          // stop when all docs fetched
-          if (allDocs.length >= total) break;
-
-          page++;
-        }
-
-        setDocuments(allDocs);  
-        setTotalCount(total);   
-
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchAllDocuments();
+    // KPIs come from /documents/stats (counts across ALL documents the user may view);
+    // the table needs only the newest page, which /documents already sorts by received_at.
+    Promise.allSettled([
+      api.get("/documents/stats"),
+      api.get("/documents?per_page=8&page=1"),
+    ]).then(([statsRes, listRes]) => {
+      if (statsRes.status === "fulfilled") setStats(statsRes.value.data);
+      else console.error(statsRes.reason);
+      if (listRes.status === "fulfilled") setDocuments(listRes.value.data?.results || []);
+      else console.error(listRes.reason);
+    }).finally(() => setLoading(false));
   }, []);
 
+  const rs         = stats?.by_routing_status || {};
+  const sumOf      = (keys) => keys.reduce((n, k) => n + (rs[k] || 0), 0);
+  const total      = stats ? stats.total : "—";
+  const ready      = stats ? sumOf(["ready","processed","completed"]) : "—";
+  const processing = stats ? sumOf(["processing","pending"]) : "—";
+  const review     = stats ? sumOf(["review"]) : "—";
 
-  const total      = totalCount;
-  const ready      = documents.filter(d => ["ready","processed","completed"].includes(d.routing_status?.toLowerCase())).length;
-  const processing = documents.filter(d => ["processing","pending"].includes(d.routing_status?.toLowerCase())).length;
-  const review     = documents.filter(d => d.routing_status?.toLowerCase() === "review").length;
-
-  const recent = [...documents]
-    .sort((a, b) => new Date(b.received_at) - new Date(a.received_at))
-    .slice(0, 8);
+  const recent = documents;
 
   const filtered = search
     ? recent.filter(d =>

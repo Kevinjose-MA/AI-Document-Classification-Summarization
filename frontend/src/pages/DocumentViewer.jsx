@@ -6,6 +6,7 @@ import ChatBox from "../components/ChatBox";
 import StatusBadge from "../components/StatusBadge";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
+import { DEPARTMENTS, deptLabel } from "../utils/departments";
 
 // ── Dept color config ────────────────────────────────────
 const DEPT_CFG = {
@@ -135,6 +136,84 @@ function ReviewBanner({ docId, onAcknowledged }) {
           </>
         )}
       </button>
+    </div>
+  );
+}
+
+// ── Department reassignment ───────────────────────────────
+// The backend allows this only for admins and members of the document's current
+// department, records a "reassigned" audit event, and sends the document back to
+// "review" for its new department. Nothing about routing status is sent from here.
+function ReassignPanel({ docId, current, onReassigned }) {
+  const toast = useToast();
+  const currentDept = (current || "").toLowerCase();
+  const [target, setTarget]   = useState(currentDept);
+  const [reason, setReason]   = useState("");
+  const [saving, setSaving]   = useState(false);
+  const [error, setError]     = useState("");
+
+  useEffect(() => { setTarget(currentDept); setReason(""); setError(""); }, [currentDept]);
+
+  const unchanged = !target || target === currentDept;
+
+  const reassign = async () => {
+    if (unchanged) return;
+    try {
+      setSaving(true);
+      setError("");
+      const body = { department: target };
+      if (reason.trim()) body.reason = reason.trim();
+      const res = await api.patch(`/documents/${docId}`, body);
+      toast(`Reassigned to ${deptLabel(res.data?.department || target)} — awaiting review`, "success");
+      onReassigned();
+    } catch (err) {
+      const status = err.response?.status;
+      const detail = err.response?.data?.detail;
+      setError(
+        status === 403 ? "You can only reassign documents in your own department."
+        : status === 404 ? "Document not found or you no longer have access."
+        : typeof detail === "string" ? detail
+        : "Failed to reassign document."
+      );
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 fade-up">
+      <div className="flex items-center gap-2 flex-wrap">
+        <label htmlFor="reassign-dept" className="text-xs font-medium text-gray-700 shrink-0">Department</label>
+        <select
+          id="reassign-dept"
+          value={target}
+          onChange={(e) => { setTarget(e.target.value); setError(""); }}
+          disabled={saving}
+          className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+        >
+          {!DEPARTMENTS.includes(currentDept) && <option value="">Select…</option>}
+          {DEPARTMENTS.map((d) => (
+            <option key={d} value={d}>{deptLabel(d)}{d === currentDept ? " (current)" : ""}</option>
+          ))}
+        </select>
+        <input
+          type="text"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          disabled={saving}
+          maxLength={500}
+          placeholder="Reason (optional, saved in audit log)"
+          className="flex-1 min-w-[180px] text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
+        />
+        <button
+          onClick={reassign}
+          disabled={unchanged || saving}
+          className="shrink-0 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        >
+          {saving ? "Reassigning…" : "Reassign"}
+        </button>
+      </div>
+      {error && (
+        <p className="mt-2 text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>
+      )}
     </div>
   );
 }
@@ -358,6 +437,9 @@ export default function DocumentViewer() {
             </span>
           )}
         </div>
+
+        {/* ── Department reassignment ── */}
+        <ReassignPanel docId={id} current={doc.department} onReassigned={fetchDoc} />
 
         {/* ── Review acknowledgement banner ── */}
         {isReview && (

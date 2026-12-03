@@ -1,0 +1,4 @@
+# Prediction runs and generated results stay local by default. Add a finished run
+# deliberately (git add -f evaluation/runs/<run>/results/...) after checking it.
+runs/
+__pycache__/
