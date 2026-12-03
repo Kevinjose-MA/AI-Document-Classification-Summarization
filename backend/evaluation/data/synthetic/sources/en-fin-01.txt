@@ -1,0 +1,7 @@
+EXAMPLE METRO CORPORATION (SYNTHETIC SAMPLE)
+Tax Invoice No: SYN/FIN/2024/0117
+Date: 14 March 2024
+Vendor: Example Traders Pvt Ltd
+Description: Supply of platform signage boards, 24 units
+Amount payable: Rs. 1,86,400 including GST at 18%
+Payment is due within 30 days of the invoice date.
