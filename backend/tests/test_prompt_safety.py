@@ -138,7 +138,7 @@ def test_chat_history_objects_no_longer_crash():
     assert "user: earlier" in p
 
 
-def test_chat_endpoint_with_history_returns_200(client, make_user, make_document, monkeypatch):
+def test_chat_endpoint_with_history_returns_200(client, make_user, make_document, monkeypatch, chat_enabled):
     import numpy as np
     import app.api.documents as docs
     monkeypatch.setattr(docs, "encode_texts", lambda texts, **kw: np.ones((len(texts), 8), dtype=np.float32))

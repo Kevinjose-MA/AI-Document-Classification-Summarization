@@ -148,7 +148,7 @@ def test_audit_log_dept_param_cannot_widen_scope(client, cast):
 
 # ── Chat retrieval ────────────────────────────────────────────────────────────
 @pytest.fixture
-def fake_llm(monkeypatch):
+def fake_llm(monkeypatch, chat_enabled):
     prompts = []
 
     def _encode(texts, **kw):

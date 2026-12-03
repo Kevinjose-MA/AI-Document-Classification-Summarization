@@ -3,8 +3,10 @@ import { useState, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { useToast } from "../components/Toast";
+import { describeUploadError } from "../utils/apiErrors";
 
-const ACCEPTED = ".pdf,.doc,.docx,.txt,.eml,.png,.jpg,.jpeg";
+// Must match backend app/services/file_validation.py (.doc is rejected there with 415).
+const ACCEPTED = ".pdf,.docx,.txt,.csv,.eml,.png,.jpg,.jpeg";
 
 export default function UploadPage() {
   const navigate = useNavigate();
@@ -36,7 +38,7 @@ export default function UploadPage() {
       if (err.response?.status === 409) {
         toast(`Already ingested: ${err.response.data?.detail?.filename || "this file"}`, "warning");
       } else {
-        toast("Ingestion failed. Please try again.", "error");
+        toast(describeUploadError(err), "error");
       }
     } finally { setLoading(false); }
   };
@@ -92,7 +94,7 @@ export default function UploadPage() {
                 <p className="text-[13px] font-medium text-[#4A5568]">
                   Drop document here or <span className="text-[#00C2D4]">browse files</span>
                 </p>
-                <p className="text-[11px] text-[#8896A8] mt-1 font-mono">PDF · DOCX · TXT · EML · PNG · JPG</p>
+                <p className="text-[11px] text-[#8896A8] mt-1 font-mono">PDF · DOCX · TXT · CSV · EML · PNG · JPG</p>
               </div>
             </div>
           )}

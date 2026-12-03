@@ -24,6 +24,7 @@ from pathlib import Path
 from fastapi import HTTPException, Depends
 from app.core.net_safety import FetchResult, UnsafeURLError, safe_fetch, validate_url
 from app.core.security import require_admin
+from app.core.errors import CatchAllExceptionMiddleware
 
 _HACKRX_MAX_FETCH_BYTES = 10 * 1024 * 1024
 
@@ -68,6 +69,10 @@ api_key = os.getenv("GEMINI_API")
 
 # FastAPI app
 app = FastAPI()
+
+# Unhandled exceptions -> generic JSON 500. Registered before CORSMiddleware so it runs
+# inside it and the 500 keeps its CORS headers (see app/core/errors.py).
+app.add_middleware(CatchAllExceptionMiddleware)
 
 # Reject oversized request bodies before multipart parsing spools them.
 app.add_middleware(BodySizeLimitMiddleware)

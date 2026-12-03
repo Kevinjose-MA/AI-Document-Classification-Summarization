@@ -2,9 +2,10 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import api from "../api/axios";
+import { scrollMainToTop } from "../utils/layout";
 
 /* ── Constants ───────────────────────────────────────────── */
-const PER_PAGE = 15;
+const PER_PAGE = 10;
 
 const STATUSES = [
   { value: "all",        label: "All Statuses" },
@@ -234,7 +235,8 @@ export default function DocumentsPage() {
   // Reload on filter changes — reset to page 1
   useEffect(() => { load(1); }, [status, source, dept, dateFrom, dateTo, search]);
 
-  const handlePageChange = (p) => { load(p); window.scrollTo(0, 0); };
+  // The window does not scroll (Layout's <main> does), so window.scrollTo had no effect.
+  const handlePageChange = (p) => { load(p); scrollMainToTop(); };
 
   // Mark reviewed inline — update the row without refetching
   const handleReviewed = (docId) => {

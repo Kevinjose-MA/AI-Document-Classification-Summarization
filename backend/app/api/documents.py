@@ -8,7 +8,7 @@ from datetime import datetime
 import logging
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, UploadFile, File, Depends, BackgroundTasks, HTTPException
+from fastapi import APIRouter, UploadFile, File, Depends, BackgroundTasks, HTTPException, Query
 from fastapi.responses import Response
 from bson import ObjectId
 import faiss
@@ -23,6 +23,7 @@ from app.services import storage as gridfs_storage
 from app.services import blob_storage
 from app.services.embeddings import encode_texts
 from app.services.llm import generate_text_completion
+from app.core import features
 from app.core.encryption import encrypt_password
 from app.core.security import get_current_user
 from app.core.constants import DEPARTMENTS, REVIEWER_ROUTING_STATUSES, SENSITIVITY_LEVELS
@@ -32,6 +33,9 @@ from app.core.access import (
 )
 
 router    = APIRouter()
+
+# Upper bound for list pagination (page >= 1 and 1 <= per_page <= MAX_PER_PAGE, else 422).
+MAX_PER_PAGE = 100
 logger    = logging.getLogger("DOCUMENTS")
 
 SUPPORTED_EXTS = ALLOWED_EXTENSIONS  # single source of truth: file_validation.py
@@ -217,8 +221,8 @@ async def upload_document(file: UploadFile = File(...), user=Depends(get_current
 @router.get("/documents")
 async def list_documents(
     user=Depends(get_current_user),
-    page:      int = 1,
-    per_page:  int = 15,
+    page:      int = Query(1, ge=1),
+    per_page:  int = Query(15, ge=1, le=MAX_PER_PAGE),
     dept:      str = None,
     status:    str = None,
     source:    str = None,
@@ -389,7 +393,16 @@ async def get_document(doc_id: str, user=Depends(get_current_user)):
     }
 
 
-@router.post("/documents/chat")
+def _require_chat_enabled():
+    # Chat is switched off for this version (see app/core/features.py). Runs before
+    # authentication, body validation and the question quota, so a disabled chat does
+    # no work at all. The implementation below is kept for re-enabling later.
+    if not features.CHAT_ENABLED:
+        raise HTTPException(status_code=410, detail="Document chat is disabled in this version.")
+
+
+@router.post("/documents/chat", dependencies=[Depends(_require_chat_enabled)],
+             include_in_schema=features.CHAT_ENABLED)
 async def chat_documents(request: DocumentChatRequest, user=Depends(get_current_user)):
     user_id = str(user["user_id"])
     
@@ -654,8 +667,8 @@ async def get_audit_log(doc_id: str, user=Depends(get_current_user)):
 @router.get("/audit-log")
 async def get_audit_log_all(
     user=Depends(get_current_user),
-    page:     int = 1,
-    per_page: int = 25,
+    page:     int = Query(1, ge=1),
+    per_page: int = Query(25, ge=1, le=MAX_PER_PAGE),
     event:    str = None,   # filter by event type
     dept:     str = None,   # filter by department
 ):
