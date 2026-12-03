@@ -21,8 +21,30 @@ import logging
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import requests
-from fastapi import HTTPException
+from fastapi import HTTPException, Depends
+from app.core.net_safety import FetchResult, UnsafeURLError, safe_fetch, validate_url
+from app.core.security import require_admin
+
+_HACKRX_MAX_FETCH_BYTES = 10 * 1024 * 1024
+
+
+class _SafeResponse:
+    """Minimal requests.Response stand-in backed by the SSRF-safe fetcher."""
+
+    def __init__(self, result: FetchResult):
+        self.status_code = result.status
+        self.headers = {k.title(): v for k, v in result.headers.items()}
+        self.content = result.content
+        self.text = result.text
+
+    def json(self):
+        return json.loads(self.content)
+
+
+def _safe_get(url, timeout=10, **_ignored):
+    # Every legacy outbound GET goes through the pinned, re-validating fetcher.
+    # Unsafe targets raise, and the existing per-URL try/except blocks skip them.
+    return _SafeResponse(safe_fetch(url, max_bytes=_HACKRX_MAX_FETCH_BYTES, timeout=timeout))
 from bs4 import BeautifulSoup
 from urllib.parse import urlparse
 
@@ -30,6 +52,8 @@ from app.api.documents import router as documents_router
 from app.core.config import init_db
 from app.api.auth import router as auth_router
 from app.models.models import DocumentModel
+from app.core.limits import BodySizeLimitMiddleware
+from app.core.cors import cors_settings
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from app.services.escalation import run_escalation_check
@@ -45,14 +69,12 @@ api_key = os.getenv("GEMINI_API")
 # FastAPI app
 app = FastAPI()
 
-# CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Reject oversized request bodies before multipart parsing spools them.
+app.add_middleware(BodySizeLimitMiddleware)
+
+# CORS — exact origins from CORS_ORIGINS (see app/core/cors.py). Added last so it is
+# the outermost middleware and error responses (e.g. 413) still carry CORS headers.
+app.add_middleware(CORSMiddleware, **cors_settings())
 
 app.include_router(auth_router, prefix="/api/v1", tags=["Auth"])
 app.include_router(documents_router, prefix="/api/v1", tags=["Documents"])
@@ -138,7 +160,7 @@ def handle_dynamic_get_requests(answer_text: str) -> str:
     for url in urls:
         if any(domain in url for domain in whitelist):
             try:
-                resp = requests.get(url, timeout=10, allow_redirects=True)
+                resp = _safe_get(url, timeout=10, allow_redirects=True)
                 if resp.status_code == 200:
                     try:
                         data = resp.json()
@@ -511,12 +533,26 @@ def health_check():
     return {"status": "ok"}
 
 
-@app.post("/api/v1/hackrx/run")
-async def hackrx_run(req: HackRxRequest):
+def _require_hackrx_enabled():
+    # Legacy hackathon Q&A endpoint: fetches arbitrary URLs and calls the LLM.
+    # Off unless explicitly enabled; answers 404 so its existence is not advertised.
+    if os.getenv("ENABLE_HACKRX_ENDPOINT", "false").strip().lower() != "true":
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+@app.post("/api/v1/hackrx/run", dependencies=[Depends(_require_hackrx_enabled)])
+async def hackrx_run(req: HackRxRequest, admin: dict = Depends(require_admin)):
     global qa_cache, dynamic_keyword_map
     start_time = time.time()
 
     doc_urls = req.documents if isinstance(req.documents, list) else [req.documents]
+    if not doc_urls or len(doc_urls) > 10:
+        raise HTTPException(status_code=400, detail="Provide between 1 and 10 document URLs")
+    for _u in doc_urls:
+        try:
+            validate_url(_u)   # https + public host only; also blocks local file paths
+        except UnsafeURLError as e:
+            raise HTTPException(status_code=400, detail=f"URL not allowed: {e}")
     all_clauses = []
     secret_token_result = None
 
@@ -544,7 +580,7 @@ async def hackrx_run(req: HackRxRequest):
         for u in urls:
             if "hackrx.in" in u:
                 try:
-                    resp = requests.get(u, timeout=10)
+                    resp = _safe_get(u, timeout=10)
                     if resp.status_code == 200:
                         try:
                             data = resp.json()
@@ -571,7 +607,7 @@ async def hackrx_run(req: HackRxRequest):
     for url in doc_urls:
         if any(domain in url for domain in whitelist) and not is_document_url(url):
             try:
-                resp = requests.get(url, timeout=10)
+                resp = _safe_get(url, timeout=10)
                 if resp.status_code == 200:
                     content_type = resp.headers.get("Content-Type", "")
                     if "application/json" in content_type:
@@ -602,7 +638,7 @@ async def hackrx_run(req: HackRxRequest):
         try:
             if not is_document_url(url):
                 try:
-                    resp = requests.get(url, timeout=5)
+                    resp = _safe_get(url, timeout=5)
                     if resp.status_code == 200:
                         all_clauses.extend([{"clause": resp.text.strip()}])
                     continue
@@ -635,7 +671,7 @@ async def hackrx_run(req: HackRxRequest):
         for u in urls_in_clause:
             if any(domain in u for domain in whitelist):
                 try:
-                    resp = requests.get(u, timeout=10)
+                    resp = _safe_get(u, timeout=10)
                     if resp.status_code == 200:
                         try:
                             data = resp.json()

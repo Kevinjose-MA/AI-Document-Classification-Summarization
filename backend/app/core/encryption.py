@@ -4,12 +4,11 @@ import base64
 from cryptography.fernet import Fernet, InvalidToken
 
 def _get_fernet() -> Fernet:
-    key = os.getenv("CREDENTIAL_ENCRYPTION_KEY")
-    if not key:
-        raise RuntimeError(
-            "CREDENTIAL_ENCRYPTION_KEY not set in environment. "
-            "Generate one with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
-        )
+    # The key is validated at startup by app.core.config (single configuration source).
+    # Generate a new one with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    from app.core.config import settings
+    key = settings.credential_encryption_key
     return Fernet(key.encode() if isinstance(key, str) else key)
 
 
@@ -47,14 +46,9 @@ def is_encrypted(value: str) -> bool:
 # ─────────────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    import mongoengine
-    from dotenv import load_dotenv
-    load_dotenv()
-
-    mongoengine.connect(
-        db=os.getenv("DB_NAME", "kmrl_docuflow"),
-        host=os.getenv("MONGO_URI"),
-    )
+    # Same validated settings as the application (no database-name fallback).
+    from app.core.config import init_db
+    init_db()
 
     from app.models.models import EmailCredentialModel
 

@@ -6,10 +6,12 @@ from datetime import datetime, timedelta
 
 from app.models.models import UserModel
 from app.core.config import SECRET_KEY
+from app.core.constants import ROLES, DEPARTMENTS
 
-from fastapi import Depends, Header
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends
 from app.core.encryption import encrypt_password
+# Re-exported so existing `from app.api.auth import get_current_user` imports keep working.
+from app.core.security import get_current_user, require_admin  # noqa: F401
 
 router = APIRouter()
 
@@ -25,10 +27,12 @@ pwd_context = CryptContext(
 # Schemas
 # ----------------------
 class RegisterSchema(BaseModel):
+    # Public self-registration never chooses a role. Any extra field a client sends
+    # (e.g. "role": "admin") is ignored; accounts are always created as plain "user"
+    # and an admin assigns department access afterwards.
     email: str
     password: str = Field(min_length=8, max_length=128)
     name: str
-    role: str = Field(default="user")  # optional, default user
 
 
 class LoginSchema(BaseModel):
@@ -58,21 +62,8 @@ def create_token(user_id: str, role: str) -> str:
     }
     return jwt.encode(payload, SECRET_KEY, algorithm="HS256")
 
-security = HTTPBearer()
-
-def get_current_user_id(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-):
-    token = credentials.credentials
-
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
-        return payload.get("user_id")
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
+def get_current_user_id(user: dict = Depends(get_current_user)) -> str:
+    return user["user_id"]
 
 
 # ----------------------
@@ -97,7 +88,8 @@ def register(data: RegisterSchema):
         email=data.email,
         password=hash_password(data.password),
         name=data.name,
-        role=data.role.lower(),
+        role="user",
+        departments=[],
         username=username
     )
     user.save()
@@ -115,6 +107,8 @@ def login(data: LoginSchema):
 
     if not user or not verify_password(data.password, user.password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is deactivated")
 
     return {
         "token": create_token(user.id, user.role),
@@ -122,29 +116,9 @@ def login(data: LoginSchema):
     }
 
 class UpdateUserSchema(BaseModel):
-    role:      str | None = None
-    is_active: bool | None = None
-
-
-# ── Add this dependency (improved version of get_current_user_id) ──
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-) -> dict:
-    """Returns full payload dict: user_id, role, exp"""
-    token = credentials.credentials
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
-        return payload
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
-
-def require_admin(user: dict = Depends(get_current_user)):
-    if user.get("role", "").lower() != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
-    return user
+    role:        str | None = None
+    is_active:   bool | None = None
+    departments: list[str] | None = None
 
 
 # ── Add these 3 routes at the bottom of auth.py ───────────────
@@ -160,6 +134,7 @@ def list_users(admin=Depends(require_admin)):
             "username":   u.username,
             "email":      u.email,
             "role":       u.role,
+            "departments": list(u.departments or []),
             "is_active":  u.is_active,
             "created_at": u.created_at.isoformat() if u.created_at else None,
         }
@@ -174,23 +149,35 @@ def update_user(user_id: str, data: UpdateUserSchema, admin=Depends(require_admi
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    VALID_ROLES = ["admin", "hr", "legal", "engineering", "finance", "operations", "compliance", "user"]
+    new_role = data.role.lower() if data.role is not None else user.role
+    if new_role not in ROLES:
+        raise HTTPException(status_code=400, detail=f"Invalid role. Choose from: {list(ROLES)}")
 
-    if data.role is not None:
-        if data.role.lower() not in VALID_ROLES:
-            raise HTTPException(status_code=400, detail=f"Invalid role. Choose from: {VALID_ROLES}")
-        user.role = data.role.lower()
+    new_active = data.is_active if data.is_active is not None else user.is_active
 
-    if data.is_active is not None:
-        user.is_active = data.is_active
+    if data.departments is not None:
+        depts = sorted({d.lower().strip() for d in data.departments if d and d.strip()})
+        invalid = [d for d in depts if d not in DEPARTMENTS]
+        if invalid:
+            raise HTTPException(status_code=400,
+                                detail=f"Invalid departments {invalid}. Choose from: {list(DEPARTMENTS)}")
+        user.departments = depts
 
+    # Never allow the platform to lose its last active admin (lock-out protection).
+    losing_admin = user.role == "admin" and user.is_active and (new_role != "admin" or not new_active)
+    if losing_admin and UserModel.objects(role="admin", is_active=True).count() <= 1:
+        raise HTTPException(status_code=409, detail="Cannot remove or deactivate the last active admin")
+
+    user.role = new_role
+    user.is_active = new_active
     user.save()
     return {
-        "id":        str(user.id),
-        "name":      user.name,
-        "email":     user.email,
-        "role":      user.role,
-        "is_active": user.is_active,
+        "id":          str(user.id),
+        "name":        user.name,
+        "email":       user.email,
+        "role":        user.role,
+        "departments": list(user.departments or []),
+        "is_active":   user.is_active,
     }
 
 
@@ -200,6 +187,8 @@ def delete_user(user_id: str, admin=Depends(require_admin)):
     user = UserModel.objects(id=user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if user.role == "admin" and user.is_active and UserModel.objects(role="admin", is_active=True).count() <= 1:
+        raise HTTPException(status_code=409, detail="Cannot delete the last active admin")
     user.delete()
     return {"message": "User deleted"}
 

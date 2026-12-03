@@ -2,12 +2,14 @@ import os
 import io
 import asyncio
 import hashlib
+import uuid
 from datetime import datetime
 from fastapi import UploadFile, HTTPException
 from app.models.models import DocumentModel, AuditLogModel
 from app.services.extractor import extract_clauses_from_bytes
 from app.services import storage   # ← GridFS storage service
 from app.services import blob_storage
+from app.services.file_validation import read_upload_limited, validate_file
 import logging
 
 logger = logging.getLogger("INGEST")
@@ -54,8 +56,15 @@ def _log(document_id: str, filename: str, event: str, detail: str,
 
 
 # ── Manual upload ──────────────────────────────────────────────────────────────
+def _compact_extraction(extraction):
+    """Extraction summary for the audit log without the per-page list."""
+    if not isinstance(extraction, dict):
+        return None
+    return {k: v for k, v in extraction.items() if k != "pages"}
+
+
 async def ingest_upload(file: UploadFile, user_id: str, purpose: str = "Manual Upload"):
-    file_bytes = await file.read()
+    file_bytes = await read_upload_limited(file)
     return await asyncio.to_thread(
         ingest_file,
         file_bytes   = file_bytes,
@@ -90,22 +99,27 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
 
     logger.info(f"[INGEST] Started | file={filename} | source={source} | user={user_id}")
 
+    # Every ingestion path passes through here, so validation cannot be bypassed.
+    # The client-supplied content type is discarded in favour of the validated one.
+    validated    = validate_file(file_bytes, filename)
+    content_type = validated.content_type
+
     file_hash = compute_file_hash(file_bytes)
 
-    # ── Deduplication — org-wide ───────────────────────────────────────────────
-    # Since all users share the same MongoDB Atlas + GridFS storage, the same
-    # file uploaded by any user is treated as a duplicate. We check by hash only,
-    # not by user_id. The existing document record is returned so the frontend
-    # can redirect to it instead of creating a second copy.
-    existing = DocumentModel.objects(file_hash=file_hash).first()
+    # ── Deduplication — scoped to the uploader ─────────────────────────────────
+    # Checking the hash across ALL users leaked another user's document id,
+    # filename, department and identity to anyone holding the same file (and
+    # confirmed that the file exists in the system). The check is now limited
+    # to the uploader's own documents, so a 409 only ever describes something
+    # the caller already owns. Phase 2 will widen this to the tenant.
+    existing = DocumentModel.objects(file_hash=file_hash, user_id=str(user_id)).first()
     if existing:
-        logger.info(f"[INGEST] Duplicate (org-wide) | file={filename} | existing_doc={existing.id} | uploaded_by={existing.user_id}")
+        logger.info(f"[INGEST] Duplicate (same uploader) | file={filename} | existing_doc={existing.id}")
         raise HTTPException(status_code=409, detail={
             "status":      "duplicate",
             "document_id": str(existing.id),
             "filename":    existing.filename,
             "department":  existing.department,
-            "uploaded_by": existing.user_id,
         })
 
     # ── Encryption check ───────────────────────────────────────────────────────
@@ -154,7 +168,10 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
                 file_bytes,
                 safe_name,
                 content_type or "application/octet-stream",
-                public_id=file_hash,
+                # Unique per stored document: two users may now hold the same file,
+                # and deleting one document must never delete the other's asset.
+                # A random id is also not derivable from the file contents.
+                public_id=uuid.uuid4().hex,
             )
             file_url = result.get("url")
             public_id = result.get("public_id")
@@ -231,6 +248,12 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
             "confidence":  metadata.get("confidence"),
             "source":      source,
             "storage":     storage_provider,
+            # P3: why this routing status, how text was obtained, stage timings.
+            # Contains counts/flags only, never document text.
+            "routing_reason":        metadata.get("routing_reason"),
+            "classification_method": (metadata.get("classification") or {}).get("method"),
+            "extraction":            _compact_extraction(metadata.get("extraction")),
+            "processing":            metadata.get("processing"),
         },
     )
 
