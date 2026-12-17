@@ -27,8 +27,8 @@ SAMPLE_NOTE = ("Records derived from the same source text are strongly correlate
                "(18 sources, 9 per split) calibration, thresholds and group differences are "
                "illustrative only and support no statistical conclusion.")
 MIN_CALIBRATION_N = 20
-CONFIDENCE_NOTE = ("The system's 'confidence' is a text-richness heuristic "
-                   "(extractor._estimate_confidence), not a probability of correct "
+CONFIDENCE_NOTE = ("The system's 'confidence' is an evidence-tier score for the department "
+                   "decision (extractor._estimate_confidence), not a probability of correct "
                    "classification. Calibration figures describe how well it tracks accuracy; "
                    "they do not make it a calibrated probability.")
 

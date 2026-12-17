@@ -200,8 +200,14 @@ guess is not a genuine prediction. Breakdowns cover split, language, origin
 Multi-label metrics (micro/macro F1, Jaccard, exact match) are computed when secondary
 labels exist. **The system predicts one department only**, and the report says so.
 
-**Confidence and deferral.** The system's `confidence` is `_estimate_confidence`, a
-*text-richness heuristic*, **not a probability**, and the report states this. It reports:
+**Confidence and deferral.** The system's `confidence` is `_estimate_confidence`, an
+*evidence-tier score* for the department decision, **not a probability**, and the report
+states this. Tiers (`extractor._EVIDENCE_CONFIDENCE`): résumé rule 0.90, clear keyword
+winner 0.85, Gemini agreeing with the top keyword evidence 0.80, Gemini with no keyword
+evidence 0.60, Gemini contradicting keyword evidence 0.50, keyword fallback 0.40, default or
+text under 50 characters 0.20. The values only order the tiers against the routing
+thresholds. (Before 2026-12-17 it was a text-length/summary-richness heuristic that ignored
+the classifier.) It reports:
 * confidence distribution and accuracy per confidence bin (ECE, Brier);
 * risk–coverage curve and AURC versus the optimal ranking;
 * routing outcomes: auto-routed coverage, deferred count, wrong auto-routes, selective

@@ -1337,7 +1337,7 @@ def _enrich_text(raw_text: str, filename: str, *, summary: dict = None,
 
     t = time.perf_counter()
     department     = classification["department"]
-    confidence     = _estimate_confidence(raw_text, summary)
+    confidence     = _estimate_confidence(raw_text, classification)
     sensitivity    = _detect_sensitivity(raw_text, filename)
     routing_status = _resolve_routing_status(confidence, sensitivity, department)
     reasons = list(review_reasons)
@@ -1605,20 +1605,34 @@ RISK_KEYWORDS = {
 }
 
 
-def _estimate_confidence(text: str, summary: dict) -> float:
-    """Estimate extraction confidence 0.0-1.0 based on text quality and summary richness."""
+# Confidence = strength of the evidence behind the department decision. The values only
+# ORDER the evidence tiers against the routing thresholds (0.75, and 0.55 for low
+# sensitivity); they are not probabilities. Calibration is measured by backend/evaluation.
+_EVIDENCE_CONFIDENCE = {
+    "document_type":    0.90,   # résumé/CV rule
+    "keyword":          0.85,   # clear keyword winner
+    "llm_corroborated": 0.80,   # Gemini agrees with the strongest keyword evidence
+    "llm_only":         0.60,   # Gemini, no keyword evidence to check it against
+    "llm_contradicted": 0.50,   # Gemini disagrees with the keyword evidence
+    "keyword_fallback": 0.40,   # Gemini unavailable; weak keywords
+    "default":          0.20,   # no evidence
+}
+
+
+def _estimate_confidence(text: str, classification: dict) -> float:
+    """Confidence 0.0-1.0 in the department decision, from how it was reached."""
     if not text or len(text.strip()) < 50:
-        return 0.2
-    word_count = len(text.split())
-    key_points = summary.get("key_points", [])
-    purpose    = summary.get("purpose", "")
-    score = 0.5
-    if word_count > 200:  score += 0.1
-    if word_count > 500:  score += 0.1
-    if len(key_points) >= 3: score += 0.1
-    if purpose and len(purpose) > 50 and "failed" not in purpose.lower(): score += 0.1
-    if len(key_points) >= 5: score += 0.1
-    return round(min(score, 1.0), 2)
+        return _EVIDENCE_CONFIDENCE["default"]
+    method = classification.get("method")
+    if method == "llm":
+        scores = classification.get("keyword_scores") or {}
+        if not scores:
+            method = "llm_only"
+        elif scores.get(classification.get("department"), 0) == max(scores.values()):
+            method = "llm_corroborated"    # ties with the top score count as agreement
+        else:
+            method = "llm_contradicted"
+    return _EVIDENCE_CONFIDENCE.get(method, _EVIDENCE_CONFIDENCE["default"])
 
 
 def _detect_sensitivity(text: str, filename: str) -> str:

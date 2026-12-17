@@ -6,7 +6,7 @@ Conventions
   * A missing prediction (OCR failure, pipeline error, not classified) is the label
     MISSING. It is always counted as incorrect; it is never dropped.
   * "confidence" is whatever score the system emitted. The current system's score is a
-    text-richness heuristic, NOT a probability; calibration metrics only describe how
+    evidence-tier score (how the department was decided), NOT a probability; calibration metrics only describe how
     well it happens to track accuracy.
 """
 from __future__ import annotations

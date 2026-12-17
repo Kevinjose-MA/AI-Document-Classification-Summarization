@@ -139,10 +139,39 @@ def test_llm_prompt_lists_department_responsibilities(monkeypatch):
 
 def test_weak_keyword_fallback_is_sent_to_review():
     # Tied finance/legal evidence is ambiguous; Gemini is stubbed out, so the weak fallback decides.
-    text = "The invoice refers to the agreement. " * 40   # long text: heuristic confidence is high
+    text = "The invoice refers to the agreement. " * 40
     summary = {"purpose": "x" * 80, "key_points": ["a", "b", "c", "d", "e"]}
     meta = ex._enrich_text(text, "note.pdf", summary=summary, timings={})
     assert meta["classification"]["method"] == "keyword_fallback"
-    assert meta["confidence"] >= 0.75
+    assert meta["confidence"] == ex._EVIDENCE_CONFIDENCE["keyword_fallback"]
     assert meta["routing_status"] == "review"
     assert "weak keyword evidence" in meta["routing_reason"]
+
+
+# ── Evidence-based confidence ──
+
+LONG = "x" * 60
+
+@pytest.mark.parametrize("classification, expected", [
+    ({"department": "hr", "method": "document_type", "keyword_scores": {"engineering": 9}}, 0.90),
+    ({"department": "finance", "method": "keyword", "keyword_scores": {"finance": 5}}, 0.85),
+    ({"department": "legal", "method": "llm", "keyword_scores": {"legal": 2, "finance": 1}}, 0.80),
+    ({"department": "legal", "method": "llm", "keyword_scores": {"legal": 2, "finance": 2}}, 0.80),
+    ({"department": "general", "method": "llm", "keyword_scores": {}}, 0.60),
+    ({"department": "hr", "method": "llm", "keyword_scores": {"finance": 2}}, 0.50),
+    ({"department": "finance", "method": "keyword_fallback", "keyword_scores": {"finance": 1}}, 0.40),
+    ({"department": "general", "method": "default", "keyword_scores": {}}, 0.20),
+])
+def test_confidence_follows_classification_evidence(classification, expected):
+    assert ex._estimate_confidence(LONG, classification) == expected
+
+
+def test_confidence_low_for_very_short_text():
+    c = {"department": "finance", "method": "keyword", "keyword_scores": {"finance": 5}}
+    assert ex._estimate_confidence("invoice", c) == 0.20
+
+
+def test_llm_only_auto_routes_only_when_low_sensitivity():
+    assert ex._resolve_routing_status(0.60, "low", "general") == "ready"
+    assert ex._resolve_routing_status(0.60, "medium", "general") == "review"
+    assert ex._resolve_routing_status(0.80, "medium", "legal") == "ready"
