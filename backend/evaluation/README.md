@@ -188,7 +188,7 @@ and a confusion matrix with a `__missing__` column. Macro averages use the **uni
 true and predicted labels**, as scikit-learn does: a department that is predicted but never
 true contributes F1 = 0. Failed OCR or unclassified documents count as **wrong**, never
 dropped. Each prediction is labelled by **source**:
-* `classifier`: keyword winner or Gemini answer;
+* `classifier`: résumé rule (`document_type`), keyword winner or Gemini answer;
 * `keyword_fallback`: Gemini unavailable, best keyword hit used;
 * `default_general`: no evidence, `general` assigned;
 * `unclassified`: OCR failed, no text, or pipeline error.
@@ -196,7 +196,7 @@ dropped. Each prediction is labelled by **source**:
 Accuracy is also reported with `default_general` counted as wrong, because a default
 guess is not a genuine prediction. Breakdowns cover split, language, origin
 (digital/scanned/photo), scan quality, format, classification method
-(`keyword`/`llm`/`keyword_fallback`/`default`/`not_classified`) and rule exposure.
+(`document_type`/`keyword`/`llm`/`keyword_fallback`/`default`/`not_classified`) and rule exposure.
 Multi-label metrics (micro/macro F1, Jaccard, exact match) are computed when secondary
 labels exist. **The system predicts one department only**, and the report says so.
 
@@ -280,8 +280,12 @@ Tests: `PYTHONDONTWRITEBYTECODE=1 python -m pytest tests/test_ocr.py tests/test_
 ## 7. Known limitations
 * The keyword rules are English-only and cover 4 of 7 departments (hr, finance, legal,
   engineering). Malayalam and operations/compliance/general documents depend on the
-  Gemini fallback, and without Gemini they get `default` or `keyword_fallback` (forced to
-  review only for `default`).
+  Gemini fallback, and without Gemini they get `default` or `keyword_fallback` (both forced
+  to review). Keywords match whole words (plural -s/-es allowed), not substrings.
+* The Gemini prompt describes each department's responsibilities
+  (`extractor.DEPARTMENT_RESPONSIBILITIES`). These descriptions were added after the
+  2026-12-17 synthetic **dev** run showed `general` was never chosen; confirm them against
+  the real organisation's department charter.
 * No secondary-department prediction; no calibrated probability.
 * The garbled-layer detector was developed on PyMuPDF-generated Malayalam PDFs. It still
   needs checking on real legacy-font (e.g. ISM/ASCII-font) Malayalam PDFs, whose text may be

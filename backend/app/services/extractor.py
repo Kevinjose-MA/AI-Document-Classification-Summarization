@@ -654,6 +654,37 @@ DEPARTMENT_KEYWORDS = {
 }
 
 
+# What each department is responsible for, given to the LLM so it routes by responsibility
+# rather than vocabulary. Without these, "general" was never chosen (synthetic dev run,
+# 2026-12-17). Organisation-specific: confirm against the real department charter.
+DEPARTMENT_RESPONSIBILITIES = {
+    "engineering": "technical design, drawings and specifications; construction; maintenance and "
+                   "repair of equipment, infrastructure and IT systems",
+    "finance":     "invoices, payments, budgets, payroll processing, taxes and accounts",
+    "legal":       "contracts and agreements, legal notices, disputes, litigation and legal opinions",
+    "hr":          "recruitment, job applications and résumés, appointments, leave, transfers, "
+                   "training and disciplinary matters concerning individual employees",
+    "operations":  "day-to-day running of services: schedules, service and site operations, "
+                   "logistics and operational incidents",
+    "compliance":  "regulatory and statutory requirements, licences, inspections by authorities, "
+                   "safety and environmental compliance, policy audits",
+    "general":     "organisation-wide announcements and administrative notices not owned by one "
+                   "department, such as holidays, facility closures, events and general circulars",
+}
+assert set(DEPARTMENT_RESPONSIBILITIES) == set(DEPARTMENTS)
+
+
+def _haystack(text: str, filename: str) -> str:
+    # Separators in file names count as spaces so "john_cv.pdf" still contains the word "cv".
+    return f"{re.sub(r'[_.-]+', ' ', filename or '')} {text or ''}".lower()
+
+
+def _term_count(haystack: str, term: str) -> int:
+    """Whole-word occurrences of `term` (plural -s/-es allowed). Substring counting matched
+    "nda" inside "Monday" and "api" inside "capital"."""
+    return len(re.findall(rf"(?<!\w){re.escape(term)}(?:s|es)?(?!\w)", haystack))
+
+
 def detect_department(text: str, filename: str) -> str:
     """
     Two-stage routing:
@@ -700,11 +731,11 @@ def classify_department(text: str, filename: str) -> dict:
       default          no keyword evidence and no valid Gemini answer -> "general"
     `keyword_scores` are raw hit counts, NOT probabilities.
     """
-    haystack = f"{filename} {text}".lower()
+    haystack = _haystack(text, filename)
     scores: dict = {}
 
     for dept, keywords in DEPARTMENT_KEYWORDS.items():
-        score = sum(haystack.count(kw) for kw in keywords)
+        score = sum(_term_count(haystack, kw) for kw in keywords)
         if score > 0:
             scores[dept] = score
 
@@ -731,9 +762,10 @@ def classify_department(text: str, filename: str) -> dict:
         f"Filename: {inline_field(filename)}\n\n"
         "Document excerpt:\n"
         f"{wrap_untrusted(text[:1500], 'DOCUMENT', 1500, nonce)}\n\n"
-        "Based only on the subject matter of the excerpt, which single department should handle it?\n"
-        f"Choose exactly one from: {', '.join(valid_depts)}\n"
-        "Reply with ONLY the department name in lowercase. No explanation."
+        "Which single department is responsible for acting on this document? Decide by who "
+        "must handle it, not by which subject's vocabulary it uses. Responsibilities:\n"
+        + "".join(f"- {d}: {DEPARTMENT_RESPONSIBILITIES[d]}\n" for d in valid_depts)
+        + "Reply with ONLY the department name in lowercase. No explanation."
     )
     try:
         raw = generate_text_completion(prompt, max_tokens=10)
@@ -1311,6 +1343,8 @@ def _enrich_text(raw_text: str, filename: str, *, summary: dict = None,
     reasons = list(review_reasons)
     if classification["method"] == "default":
         reasons.append("Department could not be determined (no keyword evidence and no valid AI answer)")
+    elif classification["method"] == "keyword_fallback":
+        reasons.append("Department chosen from weak keyword evidence because the AI classifier was unavailable")
     if reasons:
         routing_status = "review"
         summary = _merge_quality_notes(summary, reasons)
@@ -1589,22 +1623,22 @@ def _estimate_confidence(text: str, summary: dict) -> float:
 
 def _detect_sensitivity(text: str, filename: str) -> str:
     """Classify document sensitivity as high / medium / low."""
-    haystack = f"{filename} {text}".lower()
+    haystack = _haystack(text, filename)
     for kw in SENSITIVITY_KEYWORDS["high"]:
-        if kw in haystack:
+        if _term_count(haystack, kw):
             return "high"
     for kw in SENSITIVITY_KEYWORDS["low"]:
-        if kw in haystack:
+        if _term_count(haystack, kw):
             return "low"
     return "medium"
 
 
 def _detect_doc_type(text: str, filename: str) -> str:
     """Detect document type from content keywords."""
-    haystack = f"{filename} {text}".lower()
+    haystack = _haystack(text, filename)
     scores = {}
     for doc_type, keywords in DOC_TYPE_KEYWORDS.items():
-        score = sum(haystack.count(kw) for kw in keywords)
+        score = sum(_term_count(haystack, kw) for kw in keywords)
         if score > 0:
             scores[doc_type] = score
     if not scores:
@@ -1616,12 +1650,12 @@ def _detect_risk_level(text: str, sensitivity: str) -> str:
     """Detect risk level from content."""
     if sensitivity == "high":
         return "high"
-    haystack = text.lower()
+    haystack = (text or "").lower()
     for kw in RISK_KEYWORDS["high"]:
-        if kw in haystack:
+        if _term_count(haystack, kw):
             return "high"
     for kw in RISK_KEYWORDS["medium"]:
-        if kw in haystack:
+        if _term_count(haystack, kw):
             return "medium"
     return "low"
 

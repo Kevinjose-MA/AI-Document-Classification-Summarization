@@ -78,7 +78,9 @@ def test_resume_markers_in_filename_or_heading(filename, heading):
 
 @pytest.mark.parametrize("name, filename, text, expected_dept, expected_method", [
     ("maintenance report", "bogie_maintenance_report.pdf", MAINTENANCE_REPORT, "engineering", "keyword_fallback"),
-    ("recruitment notice", "recruitment_notice_2026.pdf", RECRUITMENT_NOTICE, "hr", "keyword"),
+    # Whole-word matching: "educational" no longer counts as "education", so HR has 2 hits (not a
+    # clear winner) and, with Gemini stubbed out here, the weak keyword fallback still picks hr.
+    ("recruitment notice", "recruitment_notice_2026.pdf", RECRUITMENT_NOTICE, "hr", "keyword_fallback"),
     ("technical project report", "signalling_upgrade_project_report.pdf", TECH_PROJECT_REPORT, "engineering", "keyword"),
     ("tech doc mentioning experience/skills", "api_gateway_design.pdf", TECH_DOC_MENTIONING_SKILLS, "engineering", "keyword"),
 ])
@@ -111,3 +113,36 @@ def test_marker_deep_in_body_does_not_count():
 def test_evaluation_counts_document_type_as_classifier_prediction():
     row = {"has_prediction": True, "pred": {"classification_method": "document_type"}}
     assert prediction_source(row) == "classifier"
+
+
+# ── Whole-word keyword matching, responsibility prompt, weak-fallback review ──
+
+def test_keywords_match_whole_words_only():
+    text = "Monday agenda: standard capital works and syntax review."
+    assert ex._detect_sensitivity(text, "minutes.pdf") != "high"      # no "nda"
+    assert ex.classify_department(text, "minutes.pdf")["keyword_scores"] == {}   # no api/tax
+
+
+def test_keywords_still_match_plurals_and_file_name_words():
+    assert ex._term_count(ex._haystack("Two invoices attached.", "x.pdf"), "invoice") == 1
+    assert ex._term_count(ex._haystack("", "john_cv.pdf"), "cv") == 1
+
+
+def test_llm_prompt_lists_department_responsibilities(monkeypatch):
+    prompts = []
+    monkeypatch.setattr(ex, "generate_text_completion", lambda p, **k: prompts.append(p) or "general")
+    r = ex.classify_department("The office will be closed on Friday.", "notice.pdf")
+    assert r == {"department": "general", "method": "llm", "keyword_scores": {}}
+    for dept in ex.DEPARTMENTS:
+        assert f"- {dept}: {ex.DEPARTMENT_RESPONSIBILITIES[dept]}" in prompts[0]
+
+
+def test_weak_keyword_fallback_is_sent_to_review():
+    # Tied finance/legal evidence is ambiguous; Gemini is stubbed out, so the weak fallback decides.
+    text = "The invoice refers to the agreement. " * 40   # long text: heuristic confidence is high
+    summary = {"purpose": "x" * 80, "key_points": ["a", "b", "c", "d", "e"]}
+    meta = ex._enrich_text(text, "note.pdf", summary=summary, timings={})
+    assert meta["classification"]["method"] == "keyword_fallback"
+    assert meta["confidence"] >= 0.75
+    assert meta["routing_status"] == "review"
+    assert "weak keyword evidence" in meta["routing_reason"]
