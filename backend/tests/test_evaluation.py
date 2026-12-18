@@ -494,3 +494,14 @@ def test_evaluation_sources_contain_no_key_shaped_literals():
     key_shaped = re.compile(r"""["'][A-Za-z0-9_-]{43}=["']|AIza[0-9A-Za-z_-]{30,}|mongodb(\+srv)?://[^/"'\s]*:[^"'\s]*@""")
     offenders = [p.name for p in root.rglob("*.py") if key_shaped.search(p.read_text(encoding="utf-8"))]
     assert offenders == []
+
+
+def test_predictions_with_unicode_line_separators_load(tmp_path):
+    # OCR text can contain U+0085 / U+2028; str.splitlines() would cut the JSONL record in two.
+    p = tmp_path / "p.jsonl"
+    rows = [{"_run": {"engine": "system"}},
+            {"id": "a", "status": "ok", "predicted_text": "line\x85next\u2028more"}]
+    p.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    header, preds = load_predictions(p)
+    assert header == {"engine": "system"}
+    assert preds["a"]["predicted_text"] == "line\x85next\u2028more"

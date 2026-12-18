@@ -287,7 +287,7 @@ def evaluate_human_review(rows: list, reviews: dict | None) -> dict:
 
 def load_reviews(path) -> dict:
     out = {}
-    for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
+    for line in pathlib.Path(path).read_text(encoding="utf-8").split("\n"):  # JSONL: only \n ends a record
         if line.strip():
             row = json.loads(line)
             out[row["id"]] = str(row["reviewer_department"]).strip().lower()

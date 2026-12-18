@@ -160,7 +160,7 @@ def run_predictions(ds: Dataset, out_path: pathlib.Path, *, engine: str = "syste
 def load_predictions(path) -> tuple[dict, dict]:
     """Returns (run_header, {record_id: prediction})."""
     header, preds = {}, {}
-    for n, line in enumerate(pathlib.Path(path).read_text(encoding="utf-8").splitlines(), 1):
+    for n, line in enumerate(pathlib.Path(path).read_text(encoding="utf-8").split("\n"), 1):  # JSONL: only \n ends a record; OCR text may hold U+0085
         if not line.strip():
             continue
         row = json.loads(line)

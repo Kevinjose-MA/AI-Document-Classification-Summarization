@@ -102,7 +102,7 @@ def read_rows(manifest: pathlib.Path) -> list:
     """Raw rows from JSONL or CSV. Malformed lines raise DatasetError with line numbers."""
     problems, rows = [], []
     if manifest.suffix.lower() == ".jsonl":
-        for n, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
+        for n, line in enumerate(manifest.read_text(encoding="utf-8").split("\n"), 1):  # JSONL: only \n ends a record; text may hold U+0085 etc.
             if not line.strip() or line.lstrip().startswith("//"):
                 continue
             try:
