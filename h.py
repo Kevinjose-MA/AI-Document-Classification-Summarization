@@ -29,7 +29,7 @@ app = FastAPI()
 # Load embedding model and tokenizer
 model = SentenceTransformer("all-MiniLM-L6-v2")
 tokenizer = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
-genai_model = genai.GenerativeModel("models/gemini-2.5-flash")
+genai_model = genai.GenerativeModel(os.getenv("GEMINI_MODEL", "models/gemini-3.5-flash-lite"))
 
 # Allow all CORS
 app.add_middleware(

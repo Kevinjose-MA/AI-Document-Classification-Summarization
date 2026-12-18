@@ -4,6 +4,7 @@ from typing import List, Union, Dict
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.services.extractor import extract_clauses
+from app.services.llm import GEMINI_MODEL
 from app.api.ingestion_sources import router as ingestion_router
 from app.services.parser import extract_dynamic_keywords_from_clauses, parse_query_with_dynamic_map
 from app.services.embeddings import count_tokens, encode_texts
@@ -95,7 +96,7 @@ def get_genai_model():
         if not api_key:
             raise ValueError("GEMINI_API key not set in environment")
         genai.configure(api_key=api_key)
-        genai_model = genai.GenerativeModel("models/gemini-2.5-flash")
+        genai_model = genai.GenerativeModel(GEMINI_MODEL)
     return genai_model
 
 QA_CACHE_FILE = "qa_cache.json"

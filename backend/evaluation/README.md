@@ -44,7 +44,7 @@ audit log's existing `metadata` dict. API responses are unchanged apart from the
 ## 2. OCR workflow
 
 ### Images (PNG/JPG)
-1. **One** Gemini request (`models/gemini-2.5-flash`, temperature 0, JSON response) returns
+1. **One** Gemini request (`GEMINI_MODEL`, default `models/gemini-3.5-flash-lite`, temperature 0, JSON response; runs before 2026-12-19 requested `gemini-2.5-flash`, which Google has served as 3.5 Flash-Lite since 2026-12-01) returns
    `transcription`, `language`, `legibility` and a short `summary`.
 2. The prompt requires a verbatim transcription in the original script: no translation,
    no summarising, numbers and identifiers preserved, and `[illegible]` for unreadable parts.

@@ -14,6 +14,10 @@ from app.services.prompts import MISTRAL_SYSTEM_PROMPT_TEMPLATE, build_mistral_p
 # Load environment
 load_dotenv()
 
+# gemini-2.5-flash was retired on 2026-12-01 and silently rerouted to 3.5 Flash-Lite;
+# name the served model explicitly so runs are reproducible. Override with GEMINI_MODEL.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "models/gemini-3.5-flash-lite")
+
 # ── API Key Rotation & Fallback System ──────────────────────────────────────
 class APIKeyManager:
     """Thread-safe API key manager with fallback and cooldown tracking."""
@@ -112,7 +116,7 @@ def get_genai_model():
         with model_lock:
             if key not in genai_models:  # Double-check after lock
                 genai.configure(api_key=key)
-                genai_models[key] = genai.GenerativeModel("models/gemini-2.5-flash")
+                genai_models[key] = genai.GenerativeModel(GEMINI_MODEL)
     
     return genai_models[key], key
 

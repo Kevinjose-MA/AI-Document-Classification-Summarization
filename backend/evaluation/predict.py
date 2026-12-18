@@ -138,7 +138,7 @@ def run_predictions(ds: Dataset, out_path: pathlib.Path, *, engine: str = "syste
                        "started_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
                        "code_revision": _git_revision(), "dataset": str(ds.root.as_posix()),
                        "splits": list(splits), "records": len(records),
-                       "ocr_model": "models/gemini-2.5-flash" if engine == "system" else "tesseract"}}
+                       "ocr_model": _system_model() if engine == "system" else "tesseract"}}
     done = {"ok": 0, "error": 0, "skipped": 0}
     with out_path.open("w", encoding="utf-8") as f:
         f.write(json.dumps(header, ensure_ascii=False) + "\n")
@@ -155,6 +155,11 @@ def run_predictions(ds: Dataset, out_path: pathlib.Path, *, engine: str = "syste
             f.flush()
             log(f"[{i + 1}/{len(records)}] {rec.id}: {pred['status']}")
     return {"path": str(out_path), **done}
+
+
+def _system_model() -> str:
+    from app.services.llm import GEMINI_MODEL  # lazy: the tesseract engine needs no app imports
+    return GEMINI_MODEL
 
 
 def load_predictions(path) -> tuple[dict, dict]:
