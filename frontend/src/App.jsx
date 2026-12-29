@@ -13,6 +13,7 @@ import Analytics      from "./pages/Analytics";
 import Layout         from "./components/Layout";
 import AuditLogPage   from "./pages/AuditLogPage";
 import Onboarding     from "./pages/Onboarding";
+import ChangePassword from "./pages/ChangePassword";
 
 const PrivateRoute = ({ children }) => {
   const token = localStorage.getItem("token");
@@ -25,6 +26,7 @@ export default function App() {
       <Routes>
         <Route path="/login"    element={<Login />}    />
         <Route path="/register" element={<Register />} />
+        <Route path="/change-password" element={<PrivateRoute><ChangePassword /></PrivateRoute>} />
         <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
           <Route index                element={<Navigate to="dashboard" />}  />
           <Route path="dashboard"     element={<Dashboard />}                />

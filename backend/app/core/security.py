@@ -61,15 +61,26 @@ def principal_from_user(user: UserModel) -> dict:
     }
 
 
-def get_current_user(
+PASSWORD_CHANGE_REQUIRED = "password_change_required"
+
+
+def get_current_user_model(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-) -> dict:
+) -> UserModel:
+    """The authenticated account, even if it still has to change its temporary password."""
     if credentials is None or not credentials.credentials:
         raise _UNAUTHORIZED
     payload = _decode(credentials.credentials)
     user = _load_user(payload.get("user_id"))
     if user is None or not user.is_active:
         raise _UNAUTHORIZED
+    return user
+
+
+def get_current_user(user: UserModel = Depends(get_current_user_model)) -> dict:
+    # A temporary password (set by an admin) only unlocks /auth/change-password.
+    if user.must_change_password:
+        raise HTTPException(status_code=403, detail=PASSWORD_CHANGE_REQUIRED)
     return principal_from_user(user)
 
 

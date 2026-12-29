@@ -37,6 +37,8 @@ class UserModel(Document):
     is_active   = BooleanField(default=True)
     # None only for accounts created before multi-tenancy (see scripts/migrate_to_orgs.py).
     org_id      = StringField(default=None)
+    # Set for accounts an admin created with a temporary password; cleared by /auth/change-password.
+    must_change_password = BooleanField(default=False)
 
     meta = {"collection": "users", "indexes": ["email", "username", "org_id"]}
 

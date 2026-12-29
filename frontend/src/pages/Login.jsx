@@ -20,7 +20,7 @@ export default function Login() {
       setLoading(true);
       const res = await api.post("/auth/login", { email, password });
       login(res.data.token);
-      navigate("/dashboard");
+      navigate(res.data.user?.must_change_password ? "/change-password" : "/dashboard");
     } catch (err) {
       setError(err.response?.status === 401
         ? "Invalid credentials. Please try again."

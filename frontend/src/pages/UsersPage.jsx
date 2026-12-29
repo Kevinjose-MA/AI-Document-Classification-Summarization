@@ -185,7 +185,7 @@ function AddUserModal({ onClose, onSaved }) {
       <form onSubmit={save} className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-sm p-6 fade-up space-y-4">
         <div>
           <h3 className="text-sm font-semibold text-gray-900">Add user</h3>
-          <p className="text-xs text-gray-500 mt-0.5">They join your organization and sign in with this temporary password.</p>
+          <p className="text-xs text-gray-500 mt-0.5">They join your organization and must replace this temporary password at first sign-in.</p>
         </div>
         {error && <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
         {[["name", "Full name", "text"], ["email", "Email", "email"], ["password", "Temporary password", "password"]].map(([k, label, type]) => (

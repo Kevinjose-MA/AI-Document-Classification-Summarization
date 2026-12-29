@@ -12,7 +12,7 @@ from app.services.departments import department_keys
 from fastapi import Depends
 from app.core.encryption import encrypt_password
 # Re-exported so existing `from app.api.auth import get_current_user` imports keep working.
-from app.core.security import get_current_user, require_admin  # noqa: F401
+from app.core.security import get_current_user, get_current_user_model, require_admin  # noqa: F401
 
 router = APIRouter()
 
@@ -163,8 +163,26 @@ def login(data: LoginSchema):
     return {
         "token": create_token(user.id, user.role),
         "user": {"email": user.email, "name": user.name, "role": user.role,
-                 "organization": _org_name(user.org_id)},
+                 "organization": _org_name(user.org_id),
+                 "must_change_password": bool(user.must_change_password)},
     }
+
+
+class ChangePasswordSchema(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/auth/change-password")
+def change_password(data: ChangePasswordSchema, user: UserModel = Depends(get_current_user_model)):
+    if not verify_password(data.current_password, user.password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if data.new_password == data.current_password:
+        raise HTTPException(status_code=400, detail="Choose a password different from the current one")
+    user.password = hash_password(data.new_password)
+    user.must_change_password = False
+    user.save()
+    return {"ok": True}
 
 class UpdateUserSchema(BaseModel):
     role:        str | None = None
@@ -205,6 +223,7 @@ def create_user(data: CreateUserSchema, admin=Depends(require_admin)):
         email=data.email, password=hash_password(data.password), name=data.name,
         role=role, departments=_clean_departments(data.departments, admin.get("org_id")),
         username=_unique_username(data.email), org_id=admin.get("org_id"),
+        must_change_password=True,
     )
     user.save()
     return {"id": str(user.id), "name": user.name, "email": user.email, "role": user.role,

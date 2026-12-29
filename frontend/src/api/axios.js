@@ -24,6 +24,9 @@ api.interceptors.response.use(
     if (err.response?.status === 401) {
       localStorage.removeItem("token");
       window.location.href = "/login";
+    } else if (err.response?.status === 403 && err.response?.data?.detail === "password_change_required"
+               && window.location.pathname !== "/change-password") {
+      window.location.href = "/change-password";
     }
     return Promise.reject(err);
   }

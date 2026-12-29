@@ -65,6 +65,8 @@ def test_admin_adds_user_into_own_org(client, two_orgs):
     assert clerk.org_id == ORG_A and clerk.role == "user"
     login = client.post("/api/v1/auth/login", json={"email": "clerk@example.test", "password": "temporary-pw"})
     h = {"Authorization": f"Bearer {login.json()['token']}"}
+    assert client.post("/api/v1/auth/change-password", headers=h, json={
+        "current_password": "temporary-pw", "new_password": "clerk-own-pw"}).status_code == 200
     assert client.get(f"/api/v1/documents/{doc_a.id}", headers=h).status_code == 200   # finance doc
 
 
