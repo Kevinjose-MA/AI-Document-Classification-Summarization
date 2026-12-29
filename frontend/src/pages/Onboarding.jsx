@@ -238,7 +238,7 @@ function StepCredentials({ provider, onConnected, onBack, onSkip }) {
         <div>
           <label className="text-[12px] font-semibold text-[#4A5568] block mb-1.5">Email address</label>
           <input name="email_address" type="email" value={form.email_address} onChange={set}
-            placeholder="your@kmrl.co.in"
+            placeholder="your@company.com"
             className="w-full border border-[#DDE3EE] rounded-xl px-4 py-2.5 text-[13px] bg-white
                        focus:outline-none focus:ring-2 focus:ring-[#00C2D4]/40 focus:border-[#00C2D4]
                        placeholder:text-[#C8D0DE] transition"
@@ -404,7 +404,7 @@ export default function Onboarding() {
               <path d="M9 2a2 2 0 00-2 2v8a2 2 0 002 2h6a2 2 0 002-2V6.414A2 2 0 0016.414 5L14 2.586A2 2 0 0012.586 2H9z" fill="#00C2D4" fillOpacity=".9"/>
             </svg>
           </div>
-          <span className="text-[14px] font-semibold text-[#0D1525]">DocuFlow AI · KMRL</span>
+          <span className="text-[14px] font-semibold text-[#0D1525]">DocuFlow AI</span>
         </div>
 
         {/* Progress indicator — only show for steps 1-3 */}

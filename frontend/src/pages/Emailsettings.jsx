@@ -21,7 +21,7 @@ const PROVIDERS = [
     hint: "Use a Google App Password — not your regular Gmail password.",
     helpUrl: "https://support.google.com/accounts/answer/185833",
     helpLabel: "How to create a Gmail App Password →",
-    placeholder: "your@kmrl.co.in",
+    placeholder: "your@company.com",
   },
   {
     id: "outlook",
@@ -37,7 +37,7 @@ const PROVIDERS = [
     hint: "Use your Microsoft 365 email and password, or an App Password if MFA is enabled.",
     helpUrl: "https://support.microsoft.com/en-us/account-billing/app-passwords-a5817736-28b3-4f4c-8c7f-3a9da4174e96",
     helpLabel: "How to create a Microsoft App Password →",
-    placeholder: "your@kmrl.co.in",
+    placeholder: "your@company.com",
   },
   {
     id: "custom",

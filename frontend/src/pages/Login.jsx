@@ -44,7 +44,7 @@ export default function Login() {
           </div>
           <div>
             <p className="text-white text-[14px] font-semibold leading-none">DocuFlow AI</p>
-            <p className="text-white/30 text-[10px] font-mono mt-0.5 tracking-widest">KMRL ENTERPRISE</p>
+            <p className="text-white/30 text-[10px] font-mono mt-0.5 tracking-widest">DOCUMENT INTELLIGENCE</p>
           </div>
         </div>
 
@@ -64,7 +64,7 @@ export default function Login() {
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ai-pulse" />
             <span className="text-[11px] font-mono text-white/25">All systems operational</span>
           </div>
-          <p className="text-white/15 text-[11px] font-mono">© {new Date().getFullYear()} Kochi Metro Rail Limited</p>
+          <p className="text-white/15 text-[11px] font-mono">© {new Date().getFullYear()} DocuFlow AI</p>
         </div>
       </div>
 
@@ -100,7 +100,7 @@ export default function Login() {
             <div className="space-y-1.5">
               <label className="text-[12px] font-semibold text-[#4A5568]">Email address</label>
               <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                placeholder="you@kmrl.co.in"
+                placeholder="you@company.com"
                 className="w-full border border-[#DDE3EE] rounded-xl px-4 py-2.5 text-[13px] bg-white
                            focus:outline-none focus:ring-2 focus:ring-[#00C2D4]/40 focus:border-[#00C2D4]
                            placeholder:text-[#C8D0DE] transition"

@@ -45,7 +45,7 @@ export default function Register() {
               <path d="M9 2a2 2 0 00-2 2v8a2 2 0 002 2h6a2 2 0 002-2V6.414A2 2 0 0016.414 5L14 2.586A2 2 0 0012.586 2H9z" fill="#00C2D4"/>
             </svg>
           </div>
-          <span className="text-[14px] font-semibold text-[#0D1525]">DocuFlow AI · KMRL</span>
+          <span className="text-[14px] font-semibold text-[#0D1525]">DocuFlow AI</span>
         </div>
 
         <div>
@@ -70,7 +70,7 @@ export default function Register() {
             {[
               { name: "organization", label: "Organization name", type: "text", ph: "Acme Hospital" },
               { name: "name",     label: "Full Name",     type: "text",     ph: "Jane Smith"        },
-              { name: "email",    label: "Email address", type: "email",    ph: "jane@kmrl.co.in"   },
+              { name: "email",    label: "Email address", type: "email",    ph: "jane@company.com"   },
               { name: "password", label: "Password",      type: "password", ph: "min. 8 characters" },
             ].map(f => (
               <div key={f.name}>

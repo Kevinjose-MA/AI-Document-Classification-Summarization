@@ -1,6 +1,8 @@
 // src/components/Sidebar.jsx
 import { Link, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { isAdmin } from "../utils/auth";
+import { loadDepartments } from "../utils/departments";
 
 const NAV = [
   {
@@ -73,6 +75,8 @@ const BOTTOM_NAV = [
 ];
 
 export default function Sidebar({ collapsed, onToggle }) {
+  const [orgName, setOrgName] = useState("");
+  useEffect(() => { loadDepartments().then((d) => setOrgName(d?.name || "")); }, []);   // shares the /org request
   const location = useLocation();
   const admin = isAdmin();
 
@@ -120,7 +124,10 @@ export default function Sidebar({ collapsed, onToggle }) {
             </svg>
           </div>
           {!collapsed && (
-            <span className="text-sm font-semibold text-gray-900 truncate">DocuFlow</span>
+            <div className="min-w-0 leading-tight">
+              <span className="block text-sm font-semibold text-gray-900 truncate">DocuFlow</span>
+              {orgName && <span className="block text-[11px] text-gray-500 truncate" title={orgName}>{orgName}</span>}
+            </div>
           )}
         </div>
         {!collapsed && (
