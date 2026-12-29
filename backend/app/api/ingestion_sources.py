@@ -34,6 +34,8 @@ def _check_dept_access(user: dict, department: str):
 
 def _check_source_access(user: dict, src) -> None:
     """Email sources are personal (creator only, not even admin); others are departmental."""
+    if getattr(src, "org_id", None) != user.get("org_id"):
+        raise HTTPException(status_code=404, detail="Source not found")
     if src.type == SourceType.EMAIL:
         if src.created_by != str(user.get("user_id", "")):
             raise HTTPException(status_code=404, detail="Source not found")
@@ -45,11 +47,12 @@ def _check_source_access(user: dict, src) -> None:
 def _do_list_sources(user: dict):
     user_id = str(user.get("user_id", ""))
     role    = user.get("role", "").lower()
+    sources_in_org = IngestionSourceModel.objects(org_id=user.get("org_id"))
 
     if role == "admin":
         # Admin sees all NON-email sources org-wide.
         # Email sources are personal — admin cannot see other users' inboxes.
-        non_email = list(IngestionSourceModel.objects(
+        non_email = list(sources_in_org.filter(
             type__ne=SourceType.EMAIL
         ).order_by("-created_at"))
         # Admin can still see their OWN email source if they have one
@@ -60,7 +63,7 @@ def _do_list_sources(user: dict):
         sources = own_email + non_email
     else:
         # Dept users see their dept's non-email sources + their own email source
-        dept_sources = list(IngestionSourceModel.objects(
+        dept_sources = list(sources_in_org.filter(
             department__in=list(user.get("departments") or []),
             type__ne=SourceType.EMAIL,
         ).order_by("-created_at"))
@@ -108,6 +111,7 @@ async def create_source(
         department         = body.department.lower(),
         config_hint        = body.config_hint or "",
         created_by         = str(user.get("user_id") or user.get("sub", "")),
+        org_id             = user.get("org_id"),
         status             = SourceStatus.PENDING,
         supports_auto_sync = auto_sync,
         is_manual          = is_manual,

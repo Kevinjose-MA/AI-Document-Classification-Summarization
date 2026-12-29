@@ -4,13 +4,13 @@ import { useNavigate, Link } from "react-router-dom";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 
-// Self-registration never selects a role or department: the server always creates a
-// plain user account and an administrator assigns department access afterwards.
+// Sign-up creates a NEW organization with the registrant as its administrator.
+// Staff of an existing organization are added by that organization's admin (Users page).
 
 export default function Register() {
   const navigate = useNavigate();
   const { login } = useAuth();
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ organization: "", name: "", email: "", password: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -18,11 +18,11 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const { name, email, password } = form;
-    if (!name || !email || !password) { setError("All fields are required."); return; }
+    const { organization, name, email, password } = form;
+    if (!organization || !name || !email || !password) { setError("All fields are required."); return; }
     try {
       setLoading(true); setError("");
-      const res = await api.post("/auth/register", { name, email, password });
+      const res = await api.post("/auth/register", { organization, name, email, password });
       // Auto-login the new user so they land in the platform
       if (res.data?.token) {
         login(res.data.token);
@@ -51,7 +51,7 @@ export default function Register() {
         <div>
           <h1 className="text-[22px] font-bold text-[#0D1525] tracking-tight">Create account</h1>
           <p className="text-[13px] text-[#8896A8] mt-1">
-            Request access to the document intelligence platform
+            Set up document intelligence for your organization
           </p>
         </div>
 
@@ -68,6 +68,7 @@ export default function Register() {
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {[
+              { name: "organization", label: "Organization name", type: "text", ph: "Acme Hospital" },
               { name: "name",     label: "Full Name",     type: "text",     ph: "Jane Smith"        },
               { name: "email",    label: "Email address", type: "email",    ph: "jane@kmrl.co.in"   },
               { name: "password", label: "Password",      type: "password", ph: "min. 8 characters" },
@@ -84,7 +85,7 @@ export default function Register() {
             ))}
 
             <p className="text-[12px] text-[#8896A8] bg-[#F0F4FA] border border-[#DDE3EE] rounded-xl px-3 py-2.5">
-              New accounts start with general access. An administrator will assign your department.
+              You become the administrator of this new organization. Joining an existing one? Ask its administrator to add you.
             </p>
 
             <button type="submit" disabled={loading}

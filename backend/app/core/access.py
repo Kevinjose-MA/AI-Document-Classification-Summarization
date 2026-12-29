@@ -11,8 +11,9 @@ Rules (Phase 1 — user + department isolation):
 A caller who may not view a document gets 404, never 403, so document IDs cannot
 be probed for existence and no metadata is revealed.
 
-Phase 2 hook: `_same_org` is where tenant isolation will be enforced once users and
-documents carry an org_id. It is evaluated before any other rule.
+Tenant isolation: `_same_org` is evaluated before every other rule, so even an admin
+only ever sees their own organization. Accounts and documents created before
+multi-tenancy have org_id None and only match each other.
 """
 from typing import Iterable, Optional
 
@@ -29,11 +30,7 @@ def is_admin(user: dict) -> bool:
 
 
 def _same_org(user: dict, doc) -> bool:
-    user_org = user.get("org_id")
-    doc_org = getattr(doc, "org_id", None)
-    if user_org is None and doc_org is None:
-        return True  # single-tenant (Phase 1)
-    return user_org is not None and user_org == doc_org
+    return user.get("org_id") == getattr(doc, "org_id", None)
 
 
 def _is_owner(user: dict, doc) -> bool:
@@ -79,9 +76,10 @@ def get_viewable_document(doc_id: str, user: dict) -> DocumentModel:
 
 def visible_documents_q(user: dict) -> Q:
     """Query filter equivalent to can_view, for list/search/chat endpoints."""
+    same_org = Q(org_id=user.get("org_id"))   # None matches pre-migration documents only
     if is_admin(user):
-        return Q()
-    return Q(user_id=str(user.get("user_id"))) | Q(department__in=list(user.get("departments") or []))
+        return same_org
+    return same_org & (Q(user_id=str(user.get("user_id"))) | Q(department__in=list(user.get("departments") or [])))
 
 
 def visible_documents(user: dict, document_ids: Optional[Iterable[str]] = None):

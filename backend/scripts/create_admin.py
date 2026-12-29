@@ -1,8 +1,9 @@
 """
 Controlled bootstrap of the FIRST platform administrator.
 
-Public self-registration can only create plain "user" accounts, so the very first
-admin must be created out-of-band by someone with server/database access.
+Public sign-up creates a NEW organization (the registrant is its admin). This script
+creates an admin WITHOUT an organization, for deployments that predate multi-tenancy;
+such an admin sees only pre-migration data (see scripts/migrate_to_orgs.py).
 
 Usage (run from the backend/ directory, with MONGO_URI / DB_NAME set):
     python -m scripts.create_admin --email admin@example.org --name "Platform Admin"

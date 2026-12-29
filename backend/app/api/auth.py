@@ -4,7 +4,7 @@ from passlib.context import CryptContext
 import jwt
 from datetime import datetime, timedelta
 
-from app.models.models import UserModel
+from app.models.models import OrganizationModel, UserModel
 from app.core.config import SECRET_KEY
 from app.core.constants import ROLES, DEPARTMENTS
 
@@ -27,12 +27,22 @@ pwd_context = CryptContext(
 # Schemas
 # ----------------------
 class RegisterSchema(BaseModel):
-    # Public self-registration never chooses a role. Any extra field a client sends
-    # (e.g. "role": "admin") is ignored; accounts are always created as plain "user"
-    # and an admin assigns department access afterwards.
+    # Public sign-up creates a NEW organization and makes the registrant its admin.
+    # It can never join an existing organization: people join one only when that
+    # organization's admin adds them (POST /auth/users). Any extra field a client
+    # sends (e.g. "role") is ignored.
     email: str
     password: str = Field(min_length=8, max_length=128)
     name: str
+    organization: str = Field(min_length=2, max_length=120)
+
+
+class CreateUserSchema(BaseModel):
+    email: str
+    password: str = Field(min_length=8, max_length=128)   # temporary; shared by the admin
+    name: str
+    role: str = "user"
+    departments: list[str] = []
 
 
 class LoginSchema(BaseModel):
@@ -66,6 +76,46 @@ def get_current_user_id(user: dict = Depends(get_current_user)) -> str:
     return user["user_id"]
 
 
+def _unique_username(email: str) -> str:
+    base = username = email.split("@")[0]
+    suffix = 1
+    while UserModel.objects(username=username).first():
+        username = f"{base}{suffix}"
+        suffix += 1
+    return username
+
+
+def _clean_departments(departments) -> list:
+    depts = sorted({d.lower().strip() for d in departments if d and d.strip()})
+    invalid = [d for d in depts if d not in DEPARTMENTS]
+    if invalid:
+        raise HTTPException(status_code=400,
+                            detail=f"Invalid departments {invalid}. Choose from: {list(DEPARTMENTS)}")
+    return depts
+
+
+def _org_name(org_id):
+    if not org_id:
+        return None
+    org = OrganizationModel.objects(id=org_id).first()
+    return org.name if org else None
+
+
+def _user_in_my_org(user_id: str, admin: dict) -> UserModel:
+    """404 for users of other organizations, so their ids cannot be probed."""
+    try:
+        user = UserModel.objects(id=user_id).first()
+    except Exception:
+        user = None
+    if not user or (user.org_id or None) != admin.get("org_id"):
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+
+def _active_admins(org_id) -> int:
+    return UserModel.objects(role="admin", is_active=True, org_id=org_id).count()
+
+
 # ----------------------
 # Routes
 # ----------------------
@@ -74,29 +124,27 @@ def register(data: RegisterSchema):
     if UserModel.objects(email=data.email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    # Generate username from email (before @)
-    username = data.email.split("@")[  0]
-
-    # Ensure username is unique
-    suffix = 1
-    base_username = username
-    while UserModel.objects(username=username).first():
-        username = f"{base_username}{suffix}"
-        suffix += 1
-
+    org = OrganizationModel(name=data.organization.strip())
+    org.save()
     user = UserModel(
         email=data.email,
         password=hash_password(data.password),
         name=data.name,
-        role="user",
+        role="admin",               # admin of their own, new, empty organization only
         departments=[],
-        username=username
+        username=_unique_username(data.email),
+        org_id=str(org.id),
     )
-    user.save()
+    try:
+        user.save()
+    except Exception:
+        org.delete()                # no orphan organizations
+        raise
 
     return {
         "token": create_token(user.id, user.role),
-        "user": {"email": user.email, "name": user.name, "role": user.role, "username": user.username},
+        "user": {"email": user.email, "name": user.name, "role": user.role, "username": user.username,
+                 "organization": org.name},
     }
 
 
@@ -112,7 +160,8 @@ def login(data: LoginSchema):
 
     return {
         "token": create_token(user.id, user.role),
-        "user": {"email": user.email, "name": user.name, "role": user.role},
+        "user": {"email": user.email, "name": user.name, "role": user.role,
+                 "organization": _org_name(user.org_id)},
     }
 
 class UpdateUserSchema(BaseModel):
@@ -125,8 +174,8 @@ class UpdateUserSchema(BaseModel):
 
 @router.get("/auth/users")
 def list_users(admin=Depends(require_admin)):
-    """Admin only — list all users"""
-    users = UserModel.objects().order_by("-created_at")
+    """Admin only — list the users of the admin's organization"""
+    users = UserModel.objects(org_id=admin.get("org_id")).order_by("-created_at")
     return [
         {
             "id":         str(u.id),
@@ -142,12 +191,28 @@ def list_users(admin=Depends(require_admin)):
     ]
 
 
+@router.post("/auth/users", status_code=201)
+def create_user(data: CreateUserSchema, admin=Depends(require_admin)):
+    """Admin only — add a user to the admin's organization with a temporary password."""
+    if UserModel.objects(email=data.email).first():
+        raise HTTPException(status_code=400, detail="Email already registered")
+    role = data.role.lower()
+    if role not in ROLES:
+        raise HTTPException(status_code=400, detail=f"Invalid role. Choose from: {list(ROLES)}")
+    user = UserModel(
+        email=data.email, password=hash_password(data.password), name=data.name,
+        role=role, departments=_clean_departments(data.departments),
+        username=_unique_username(data.email), org_id=admin.get("org_id"),
+    )
+    user.save()
+    return {"id": str(user.id), "name": user.name, "email": user.email, "role": user.role,
+            "departments": list(user.departments), "is_active": user.is_active}
+
+
 @router.patch("/auth/users/{user_id}")
 def update_user(user_id: str, data: UpdateUserSchema, admin=Depends(require_admin)):
     """Admin only — update role and/or active status"""
-    user = UserModel.objects(id=user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user = _user_in_my_org(user_id, admin)
 
     new_role = data.role.lower() if data.role is not None else user.role
     if new_role not in ROLES:
@@ -156,16 +221,11 @@ def update_user(user_id: str, data: UpdateUserSchema, admin=Depends(require_admi
     new_active = data.is_active if data.is_active is not None else user.is_active
 
     if data.departments is not None:
-        depts = sorted({d.lower().strip() for d in data.departments if d and d.strip()})
-        invalid = [d for d in depts if d not in DEPARTMENTS]
-        if invalid:
-            raise HTTPException(status_code=400,
-                                detail=f"Invalid departments {invalid}. Choose from: {list(DEPARTMENTS)}")
-        user.departments = depts
+        user.departments = _clean_departments(data.departments)
 
-    # Never allow the platform to lose its last active admin (lock-out protection).
+    # Never allow an organization to lose its last active admin (lock-out protection).
     losing_admin = user.role == "admin" and user.is_active and (new_role != "admin" or not new_active)
-    if losing_admin and UserModel.objects(role="admin", is_active=True).count() <= 1:
+    if losing_admin and _active_admins(user.org_id) <= 1:
         raise HTTPException(status_code=409, detail="Cannot remove or deactivate the last active admin")
 
     user.role = new_role
@@ -183,11 +243,9 @@ def update_user(user_id: str, data: UpdateUserSchema, admin=Depends(require_admi
 
 @router.delete("/auth/users/{user_id}")
 def delete_user(user_id: str, admin=Depends(require_admin)):
-    """Admin only — delete a user"""
-    user = UserModel.objects(id=user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    if user.role == "admin" and user.is_active and UserModel.objects(role="admin", is_active=True).count() <= 1:
+    """Admin only — delete a user of the admin's organization"""
+    user = _user_in_my_org(user_id, admin)
+    if user.role == "admin" and user.is_active and _active_admins(user.org_id) <= 1:
         raise HTTPException(status_code=409, detail="Cannot delete the last active admin")
     user.delete()
     return {"message": "User deleted"}

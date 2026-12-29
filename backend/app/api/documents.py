@@ -678,8 +678,8 @@ async def get_audit_log_all(
     dept:     str = None,   # filter by department
 ):
     """
-    Returns paginated audit log across all documents.
-    Admin sees everything. Dept users see only their dept's documents.
+    Returns paginated audit log across the caller's organization.
+    Admin sees the whole organization. Dept users see only their dept's documents.
     """
     def _query():
         if is_admin(user) and not dept:
@@ -692,7 +692,7 @@ async def get_audit_log_all(
                 docs = docs.filter(department=dept.lower())
             doc_ids = [str(d.id) for d in docs.only("id")]
 
-        qs = AuditLogModel.objects()
+        qs = AuditLogModel.objects(org_id=user.get("org_id"))   # never another tenant's entries
         if doc_ids is not None:
             qs = qs.filter(document_id__in=doc_ids)
         if event:

@@ -1,21 +1,30 @@
-"""Step 2: self-registration can never grant privileges; first-admin bootstrap is controlled."""
+"""Sign-up creates a new organization (registrant = its admin) and can never join or
+privilege into an existing one; first-admin bootstrap is controlled."""
 import pytest
 
-from app.models.models import UserModel
+from app.models.models import OrganizationModel, UserModel
 from scripts.create_admin import BootstrapError, bootstrap_admin
 
 
 def _register(client, **extra):
-    body = {"name": "New Person", "email": "new@example.test", "password": "long-enough-pw"}
+    body = {"name": "New Person", "email": "new@example.test", "password": "long-enough-pw",
+            "organization": "Acme Hospital"}
     body.update(extra)
     return client.post("/api/v1/auth/register", json=body)
 
 
-def test_register_creates_plain_user(client):
+def test_register_creates_organization_with_registrant_as_admin(client):
     r = _register(client)
     assert r.status_code == 200
-    assert r.json()["user"]["role"] == "user"
-    assert UserModel.objects(email="new@example.test").first().role == "user"
+    assert r.json()["user"]["organization"] == "Acme Hospital"
+    u = UserModel.objects(email="new@example.test").first()
+    assert u.role == "admin" and u.org_id
+    assert OrganizationModel.objects(id=u.org_id).first().name == "Acme Hospital"
+
+
+def test_register_requires_organization_name(client):
+    body = {"name": "N", "email": "x@example.test", "password": "long-enough-pw"}
+    assert client.post("/api/v1/auth/register", json=body).status_code == 422
 
 
 @pytest.mark.parametrize("injected", [
@@ -24,19 +33,23 @@ def test_register_creates_plain_user(client):
     {"role": "finance"},
     {"departments": ["finance", "hr"]},
     {"role": "admin", "is_active": True, "departments": ["legal"]},
+    {"org_id": "000000000000000000000001"},
 ])
-def test_register_ignores_privilege_fields(client, injected):
+def test_register_ignores_privilege_fields(client, injected, make_user):
+    existing, _ = make_user(org_id="000000000000000000000001")
     r = _register(client, **injected)
     assert r.status_code == 200
     u = UserModel.objects(email="new@example.test").first()
-    assert u.role == "user"
-    assert list(u.departments) == []
+    assert u.role == "admin" and list(u.departments) == []
+    assert u.org_id != existing.org_id, "sign-up must never join an existing organization"
 
 
-def test_registered_user_cannot_use_admin_routes(client):
-    token = _register(client, role="admin").json()["token"]
+def test_registered_admin_sees_only_own_organization(client, make_user):
+    make_user(email="someone-else@example.test")
+    token = _register(client).json()["token"]
     r = client.get("/api/v1/auth/users", headers={"Authorization": f"Bearer {token}"})
-    assert r.status_code == 403
+    assert r.status_code == 200
+    assert [u["email"] for u in r.json()] == ["new@example.test"]
 
 
 def test_register_rejects_short_password(client):

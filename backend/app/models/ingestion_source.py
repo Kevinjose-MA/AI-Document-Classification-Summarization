@@ -31,7 +31,8 @@ class IngestionSourceModel(Document):
     One record per configured ingestion channel.
     Created by admin or dept user; enforced by RBAC on reads.
     """
-    meta = {"collection": "ingestion_sources", "indexes": ["department", "created_by"]}
+    meta = {"collection": "ingestion_sources", "indexes": ["department", "created_by", "org_id"]}
+    org_id        = StringField(default=None)           # creator's organization
 
     # ── Core ──────────────────────────────────────
     type          = StringField(required=True)          # SourceType value

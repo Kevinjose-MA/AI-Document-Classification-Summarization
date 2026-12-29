@@ -142,11 +142,94 @@ function EditModal({ user, onClose, onSaved }) {
   );
 }
 
+// Adds a person to the admin's own organization with a temporary password the admin
+// shares with them. (Public sign-up always creates a separate organization.)
+function AddUserModal({ onClose, onSaved }) {
+  const toast = useToast();
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "user", departments: [] });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const toggleDept = (d) =>
+    setForm((p) => ({
+      ...p,
+      departments: p.departments.includes(d) ? p.departments.filter((x) => x !== d) : [...p.departments, d],
+    }));
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (!form.name || !form.email || form.password.length < 8) {
+      setError("Name, email and a temporary password of at least 8 characters are required.");
+      return;
+    }
+    try {
+      setSaving(true);
+      setError("");
+      await api.post("/auth/users", form);
+      toast("User added. Share the temporary password with them securely.", "success");
+      onSaved();
+      onClose();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Failed to add user.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const input = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition";
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+      <form onSubmit={save} className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-sm p-6 fade-up space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">Add user</h3>
+          <p className="text-xs text-gray-500 mt-0.5">They join your organization and sign in with this temporary password.</p>
+        </div>
+        {error && <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+        {[["name", "Full name", "text"], ["email", "Email", "email"], ["password", "Temporary password", "password"]].map(([k, label, type]) => (
+          <div key={k}>
+            <label htmlFor={`add-${k}`} className="block text-xs font-medium text-gray-700 mb-1.5">{label}</label>
+            <input id={`add-${k}`} type={type} value={form[k]} onChange={set(k)} className={input} autoComplete="off" />
+          </div>
+        ))}
+        <div>
+          <label htmlFor="add-role" className="block text-xs font-medium text-gray-700 mb-1.5">Role</label>
+          <select id="add-role" value={form.role} onChange={set("role")} className={input}>
+            {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
+          </select>
+        </div>
+        <div>
+          <p className="block text-xs font-medium text-gray-700 mb-1.5">Departments</p>
+          <div className="flex flex-wrap gap-1.5">
+            {DEPARTMENTS.map((d) => {
+              const on = form.departments.includes(d);
+              return (
+                <button key={d} type="button" aria-pressed={on} onClick={() => toggleDept(d)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md border transition ${
+                    on ? "bg-blue-50 border-blue-200 text-blue-700" : "bg-white border-gray-200 text-gray-500 hover:bg-gray-50"}`}>
+                  {deptLabel(d)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex gap-2 pt-2">
+          <button type="button" onClick={onClose} className="flex-1 py-2 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition">Cancel</button>
+          <button type="submit" disabled={saving} className="flex-1 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition disabled:opacity-50">
+            {saving ? "Adding…" : "Add user"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export default function UsersPage() {
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editUser, setEditUser] = useState(null);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(() => {
     api.get("/auth/users")
@@ -162,6 +245,7 @@ export default function UsersPage() {
 
   return (
     <>
+      {adding && <AddUserModal onClose={() => setAdding(false)} onSaved={load} />}
       {editUser && (
         <EditModal
           user={editUser}
@@ -171,9 +255,15 @@ export default function UsersPage() {
       )}
 
       <div className="space-y-4 max-w-[1200px]">
-        <div className="fade-up">
-          <h1 className="text-xl font-semibold text-gray-900">Users</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Manage user access and roles</p>
+        <div className="fade-up flex items-end justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold text-gray-900">Users</h1>
+            <p className="text-sm text-gray-500 mt-0.5">People in your organization, their roles and departments</p>
+          </div>
+          <button onClick={() => setAdding(true)}
+            className="text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg transition">
+            Add user
+          </button>
         </div>
 
         <div className="fade-up d1 bg-white border border-gray-200 rounded-xl overflow-hidden">

@@ -5,7 +5,7 @@ import hashlib
 import uuid
 from datetime import datetime
 from fastapi import UploadFile, HTTPException
-from app.models.models import DocumentModel, AuditLogModel
+from app.models.models import DocumentModel, AuditLogModel, UserModel
 from app.services.extractor import extract_clauses_from_bytes, ai_unavailable
 from app.services import storage   # ← GridFS storage service
 from app.services import blob_storage
@@ -200,8 +200,10 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
                 f.write(file_bytes)
 
     # ── Persist document record ────────────────────────────────────────────────
+    uploader = UserModel.objects(id=str(user_id)).only("org_id").first()
     doc = DocumentModel(
         user_id            = str(user_id),
+        org_id             = getattr(uploader, "org_id", None),
         filename           = safe_name,
         file_id            = file_id,        # GridFS ID (None if cloudinary/local)
         storage_path       = storage_path,   # local path (None if cloudinary/GridFS succeeded)

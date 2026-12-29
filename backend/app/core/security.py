@@ -57,8 +57,7 @@ def principal_from_user(user: UserModel) -> dict:
         "user_id": str(user.id),
         "role": role,
         "departments": sorted(departments),
-        # Reserved for Phase 2 multi-tenancy; access policy already threads it through.
-        "org_id": None,
+        "org_id": user.org_id or None,   # tenant; None only for pre-migration accounts
     }
 
 

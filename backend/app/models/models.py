@@ -12,6 +12,14 @@ from datetime import datetime
 from app.core.constants import ROLES
 
 
+class OrganizationModel(Document):
+    """A customer (tenant). Every user, document, audit entry and source belongs to one."""
+    name       = StringField(required=True, max_length=120)
+    created_at = DateTimeField(default=datetime.utcnow)
+
+    meta = {"collection": "organizations"}
+
+
 class UserModel(Document):
     email      = StringField(required=True, unique=True)
     password   = StringField(required=True)
@@ -24,8 +32,10 @@ class UserModel(Document):
     departments = ListField(StringField(), default=[])
     created_at  = DateTimeField(default=datetime.utcnow)
     is_active   = BooleanField(default=True)
+    # None only for accounts created before multi-tenancy (see scripts/migrate_to_orgs.py).
+    org_id      = StringField(default=None)
 
-    meta = {"collection": "users", "indexes": ["email", "username"]}
+    meta = {"collection": "users", "indexes": ["email", "username", "org_id"]}
 
 
 class EmailCredentialModel(Document):
@@ -43,6 +53,7 @@ class EmailCredentialModel(Document):
 
 class DocumentModel(Document):
     user_id    = StringField(required=True)
+    org_id     = StringField(default=None)   # the uploader's organization
     filename   = StringField(required=True)
     file_hash  = StringField(required=True)
     file_size  = IntField()
@@ -117,9 +128,19 @@ class AuditLogModel(Document):
     user_id      = StringField()                # set if a human triggered this
     metadata     = DictField()                  # any extra context (confidence, department, etc.)
     timestamp    = DateTimeField(default=datetime.utcnow)
+    org_id       = StringField(default=None)   # copied from the document on save
+
+    def clean(self):
+        # Every writer gets tenant scoping without passing org_id explicitly.
+        if self.org_id is None and self.document_id:
+            try:
+                doc = DocumentModel.objects(id=self.document_id).only("org_id").first()
+            except Exception:
+                doc = None
+            self.org_id = getattr(doc, "org_id", None)
 
     meta = {
         "collection": "audit_logs",
-        "indexes": ["document_id", "timestamp", "event"],
+        "indexes": ["document_id", "timestamp", "event", "org_id"],
         "ordering": ["-timestamp"],
     }

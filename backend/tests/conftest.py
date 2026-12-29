@@ -154,7 +154,7 @@ def make_user():
 
     counter = {"n": 0}
 
-    def _make(role="user", departments=None, is_active=True, email=None):
+    def _make(role="user", departments=None, is_active=True, email=None, org_id=None):
         counter["n"] += 1
         n = counter["n"]
         user = UserModel(
@@ -165,6 +165,7 @@ def make_user():
             role=role,
             departments=departments or [],
             is_active=is_active,
+            org_id=org_id,
         ).save()
         token = create_token(user.id, user.role)
         return user, {"Authorization": f"Bearer {token}"}
