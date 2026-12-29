@@ -1,6 +1,7 @@
 // components/DocumentCard.jsx
 import { useNavigate } from "react-router-dom";
 import StatusBadge from "./StatusBadge";
+import AiRetryBadge from "./AiRetryBadge";
 
 const FILE_ICONS = {
   pdf:  { bg: "bg-red-50",   text: "text-red-500",   label: "PDF"  },
@@ -46,6 +47,7 @@ export default function DocumentCard({ doc }) {
       <div className="mt-4 pt-3 border-t border-gray-100 flex justify-between items-center">
         <div className="flex items-center gap-2">
           <StatusBadge status={doc.routing_status} />
+          <AiRetryBadge aiStatus={doc.ai_status} />
         </div>
         <span className="text-xs text-gray-400">
           {new Date(doc.received_at).toLocaleDateString("en-US", {

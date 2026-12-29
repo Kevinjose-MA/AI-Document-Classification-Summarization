@@ -5,6 +5,7 @@ import api from "../api/axios";
 import ChatBox from "../components/ChatBox";
 import { CHAT_ENABLED } from "../config/features";
 import StatusBadge from "../components/StatusBadge";
+import AiRetryBadge from "../components/AiRetryBadge";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { DEPARTMENTS, deptLabel } from "../utils/departments";
@@ -445,6 +446,7 @@ export default function DocumentViewer() {
         <div className="fade-up d1 flex items-center gap-2 flex-wrap">
           <StatusBadge status={doc.status} />
           <StatusBadge status={doc.routing_status} />
+          <AiRetryBadge aiStatus={doc.ai_status} />
           {doc.sensitivity && (
             <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium border capitalize
               ${doc.sensitivity === "high"   ? "bg-red-50 border-red-200 text-red-700" :

@@ -101,3 +101,11 @@ def test_audit_failure_is_logged_not_silent(client, doc_and_reviewer, monkeypatc
     r = client.patch(f"/api/v1/documents/{doc.id}", json={"routing_status": "ready"}, headers=h)
     assert r.status_code == 200 and r.json()["audited"] is False
     assert any("Failed to write audit event" in rec.message for rec in caplog.records)
+
+
+def test_reviewer_action_stops_ai_retries(client, doc_and_reviewer):
+    doc, h = doc_and_reviewer
+    doc.update(set__ai_status="unavailable")
+    client.patch(f"/api/v1/documents/{doc.id}", json={"routing_status": "ready"}, headers=h)
+    doc.reload()
+    assert doc.ai_status == "manual"

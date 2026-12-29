@@ -725,11 +725,14 @@ def classify_department(text: str, filename: str) -> dict:
     Same decision as detect_department, plus how it was reached (for routing and
     evaluation). `method` is one of:
       document_type    the document is a résumé/CV -> hr (see _looks_like_resume)
-      keyword          clear keyword winner (>= 3 hits and >= 2x the runner-up)
       llm              Gemini chose from the department allowlist
       keyword_fallback Gemini unavailable/invalid; best keyword match used
       default          no keyword evidence and no valid Gemini answer -> "general"
-    `keyword_scores` are raw hit counts, NOT probabilities.
+    `keyword_scores` are raw hit counts, NOT probabilities. Keywords never decide on their
+    own: on the 35-document real set a keyword "clear winner" was right only 3 times in 8
+    (vocabulary is not responsibility), so they only corroborate or contradict Gemini.
+    `llm_error` is True when the Gemini call itself failed (outage/quota), as opposed to
+    Gemini answering with something outside the allowlist.
     """
     haystack = _haystack(text, filename)
     scores: dict = {}
@@ -739,21 +742,15 @@ def classify_department(text: str, filename: str) -> dict:
         if score > 0:
             scores[dept] = score
 
+    llm_error = False
+
     def result(dept, method):
-        return {"department": dept, "method": method, "keyword_scores": dict(scores)}
+        return {"department": dept, "method": method, "keyword_scores": dict(scores),
+                "llm_error": llm_error}
 
     if _looks_like_resume(text, filename):
         return result("hr", "document_type")
 
-    if scores:
-        top_dept  = max(scores, key=lambda d: scores[d])
-        top_score = scores[top_dept]
-        sorted_scores = sorted(scores.values(), reverse=True)
-        # Strong clear winner — return immediately
-        if top_score >= 3 and (len(sorted_scores) < 2 or top_score >= sorted_scores[1] * 2):
-            return result(top_dept.lower(), "keyword")
-
-    # Weak or ambiguous — use LLM for final decision
     valid_depts = list(DEPARTMENTS)
     nonce = new_nonce()
     prompt = (
@@ -773,6 +770,7 @@ def classify_department(text: str, filename: str) -> dict:
         if dept:
             return result(dept, "llm")
     except Exception as e:
+        llm_error = True
         logger.warning(f"LLM department routing failed: {e}")
 
     # Final fallback — best keyword match or general
@@ -1344,7 +1342,7 @@ def _enrich_text(raw_text: str, filename: str, *, summary: dict = None,
     if classification["method"] == "default":
         reasons.append("Department could not be determined (no keyword evidence and no valid AI answer)")
     elif classification["method"] == "keyword_fallback":
-        reasons.append("Department chosen from weak keyword evidence because the AI classifier was unavailable")
+        reasons.append("Department chosen from keyword evidence because the AI classifier was unavailable")
     if reasons:
         routing_status = "review"
         summary = _merge_quality_notes(summary, reasons)
@@ -1610,13 +1608,29 @@ RISK_KEYWORDS = {
 # sensitivity); they are not probabilities. Calibration is measured by backend/evaluation.
 _EVIDENCE_CONFIDENCE = {
     "document_type":    0.90,   # résumé/CV rule
-    "keyword":          0.85,   # clear keyword winner
     "llm_corroborated": 0.80,   # Gemini agrees with the strongest keyword evidence
     "llm_only":         0.60,   # Gemini, no keyword evidence to check it against
     "llm_contradicted": 0.50,   # Gemini disagrees with the keyword evidence
-    "keyword_fallback": 0.40,   # Gemini unavailable; weak keywords
+    "keyword_fallback": 0.40,   # Gemini unavailable; keywords only
     "default":          0.20,   # no evidence
 }
+
+
+# Failure kinds that mean "the AI service was not reachable", worth retrying later.
+# Blocked/malformed/truncated answers are content problems and are not retried.
+_AI_OUTAGE_ERRORS = {"quota", "no_api_key", "timeout", "network"}
+
+
+def ai_unavailable(metadata: dict) -> bool:
+    """True when an AI step failed for an outage reason, so the document should be
+    reprocessed once the service is back instead of being trusted as final."""
+    extraction = metadata.get("extraction") or {}
+    ocr_failed = (extraction.get("error") in _AI_OUTAGE_ERRORS
+                  or any(k in _AI_OUTAGE_ERRORS for k in (extraction.get("ocr_errors") or {})))
+    classification = metadata.get("classification") or {}
+    summary = metadata.get("summary")
+    summary_failed = isinstance(summary, dict) and summary.get("summary_status") == SUMMARY_STATUS_EXTRACTIVE
+    return bool(ocr_failed or classification.get("llm_error") or summary_failed)
 
 
 def _estimate_confidence(text: str, classification: dict) -> float:

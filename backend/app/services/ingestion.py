@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from fastapi import UploadFile, HTTPException
 from app.models.models import DocumentModel, AuditLogModel
-from app.services.extractor import extract_clauses_from_bytes
+from app.services.extractor import extract_clauses_from_bytes, ai_unavailable
 from app.services import storage   # ← GridFS storage service
 from app.services import blob_storage
 from app.services.file_validation import read_upload_limited, validate_file
@@ -228,6 +228,7 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
         confidence         = str(metadata.get("confidence", "")),
         ocr_text           = metadata.get("ocr_text", ""),
         visual_only        = bool(metadata.get("visual_only", False)),
+        ai_status          = "unavailable" if ai_unavailable(metadata) else None,
     )
     doc.save()
     logger.info(f"[INGEST] Saved to MongoDB | doc_id={doc.id}")
@@ -256,6 +257,11 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
             "processing":            metadata.get("processing"),
         },
     )
+
+    if doc.ai_status == "unavailable":
+        _log(doc.id, safe_name, "ai_unavailable",
+             "AI service unavailable during processing; queued for automatic retry.",
+             agent="ingestion-pipeline", to_status=routing_status, user_id=str(user_id))
 
     return {
         "status":      "created",

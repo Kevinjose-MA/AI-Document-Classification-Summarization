@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import StatusBadge from "./StatusBadge";
+import AiRetryBadge from "./AiRetryBadge";
 
 const PAGE_SIZE = 15;
 
@@ -117,6 +118,7 @@ export default function DocumentsTable({ documents, loading, searchValue }) {
                 </td>
                 <td className="px-4 py-3.5 whitespace-nowrap">
                   <StatusBadge status={doc.routing_status} />
+                  <span className="ml-1.5"><AiRetryBadge aiStatus={doc.ai_status} /></span>
                 </td>
                 <td className="px-4 py-3.5">
                   <span className="text-sm text-gray-600 capitalize">{doc.department || "—"}</span>

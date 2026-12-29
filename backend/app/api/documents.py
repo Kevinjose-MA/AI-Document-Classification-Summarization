@@ -277,6 +277,7 @@ async def list_documents(
                 "risk_level":     getattr(d, "risk_level", None),
                 "language":       getattr(d, "language", None),
                 "confidence":     getattr(d, "confidence", None),
+                "ai_status":      getattr(d, "ai_status", None),
                 "uploaded_by":    d.user_id,
             }
             for d in docs
@@ -389,6 +390,7 @@ async def get_document(doc_id: str, user=Depends(get_current_user)):
         "ocr_text":          getattr(doc, "ocr_text", ""),
         "visual_only":       getattr(doc, "visual_only", False),
         "confidence":        getattr(doc, "confidence", None),
+        "ai_status":         getattr(doc, "ai_status", None),
         "encrypted_external": doc.encrypted_external,
     }
 
@@ -619,6 +621,9 @@ async def patch_document(doc_id: str, body: DocumentPatch, user=Depends(get_curr
 
     if not events:
         return {"message": "No change", "id": doc_id}
+
+    if doc.ai_status == "unavailable":
+        doc.ai_status = "manual"   # a reviewer decided; the retry job must not overwrite it
 
     await asyncio.to_thread(doc.save)
 

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import api from "../api/axios";
 import StatusBadge from "../components/StatusBadge";
+import AiRetryBadge from "../components/AiRetryBadge";
 
 function KpiCard({ title, value, icon, trend, delay }) {
   return (
@@ -121,7 +122,7 @@ export default function Dashboard() {
                       {doc.purpose && <p className="text-xs text-gray-400 truncate max-w-[240px]">{doc.purpose}</p>}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={doc.status} /></td>
-                    <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={doc.routing_status} /></td>
+                    <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={doc.routing_status} /> <AiRetryBadge aiStatus={doc.ai_status} /></td>
                     <td className="px-4 py-3"><span className="text-sm text-gray-600 capitalize">{doc.department || "—"}</span></td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span className="text-xs text-gray-500">

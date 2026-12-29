@@ -59,6 +59,7 @@ from app.core.cors import cors_settings
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from app.services.escalation import run_escalation_check
+from app.services.ai_retry import run_ai_retry
  
 
 # Initialize MongoDB
@@ -786,6 +787,12 @@ async def warmup_model():
             "Escalation scheduler started - checking every 30 minutes. "
             "SLA thresholds: high=2h, medium=24h, low=72h"
         )
+
+    # Documents processed during an AI outage are reprocessed once it is back.
+    scheduler.add_job(run_ai_retry, trigger="interval", minutes=15, id="ai_retry",
+                      replace_existing=True, max_instances=1)
+    if not scheduler.running:
+        scheduler.start()
 
     logger.info("[INGEST] Startup completed without model or FAISS warmup")
 

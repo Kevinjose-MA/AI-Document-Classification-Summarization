@@ -343,7 +343,7 @@ def test_ocr_settings_are_clamped(monkeypatch):
 def test_image_is_classified_from_transcription_not_defaulted_to_general(gemini, no_llm):
     gemini(FakeResponse(payload(EN_TEXT)))
     md = extractor.extract_clauses_from_bytes(png_bytes(), "photo.png")["metadata"]
-    assert md["department"] == "finance" and md["classification"]["method"] == "keyword"
+    assert md["department"] == "finance" and md["classification"]["method"] == "keyword_fallback"
     assert md["ocr_text"] == EN_TEXT and md["document_type"] == "image"
     assert md["extraction"]["method"] == "gemini_ocr" and md["processing"]["ocr_ms"] >= 0
 

@@ -81,6 +81,10 @@ class DocumentModel(Document):
     confidence    = StringField(default=None)
     ocr_text      = StringField(default="")
     visual_only   = BooleanField(default=False)
+    # "unavailable": an AI step failed (quota/outage) and the document is queued for an
+    # automatic retry; "manual": a reviewer acted, so retries stop. None = AI ran normally.
+    ai_status     = StringField(default=None)
+    ai_retries    = IntField(default=0)
 
     # Audit / escalation
     escalated_at  = DateTimeField(default=None)

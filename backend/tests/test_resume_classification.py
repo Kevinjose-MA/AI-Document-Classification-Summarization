@@ -81,8 +81,8 @@ def test_resume_markers_in_filename_or_heading(filename, heading):
     # Whole-word matching: "educational" no longer counts as "education", so HR has 2 hits (not a
     # clear winner) and, with Gemini stubbed out here, the weak keyword fallback still picks hr.
     ("recruitment notice", "recruitment_notice_2026.pdf", RECRUITMENT_NOTICE, "hr", "keyword_fallback"),
-    ("technical project report", "signalling_upgrade_project_report.pdf", TECH_PROJECT_REPORT, "engineering", "keyword"),
-    ("tech doc mentioning experience/skills", "api_gateway_design.pdf", TECH_DOC_MENTIONING_SKILLS, "engineering", "keyword"),
+    ("technical project report", "signalling_upgrade_project_report.pdf", TECH_PROJECT_REPORT, "engineering", "keyword_fallback"),
+    ("tech doc mentioning experience/skills", "api_gateway_design.pdf", TECH_DOC_MENTIONING_SKILLS, "engineering", "keyword_fallback"),
 ])
 def test_non_resume_documents_keep_existing_classification(name, filename, text, expected_dept, expected_method):
     r = ex.classify_department(text, filename)
@@ -132,7 +132,7 @@ def test_llm_prompt_lists_department_responsibilities(monkeypatch):
     prompts = []
     monkeypatch.setattr(ex, "generate_text_completion", lambda p, **k: prompts.append(p) or "general")
     r = ex.classify_department("The office will be closed on Friday.", "notice.pdf")
-    assert r == {"department": "general", "method": "llm", "keyword_scores": {}}
+    assert r == {"department": "general", "method": "llm", "keyword_scores": {}, "llm_error": False}
     for dept in ex.DEPARTMENTS:
         assert f"- {dept}: {ex.DEPARTMENT_RESPONSIBILITIES[dept]}" in prompts[0]
 
@@ -145,7 +145,7 @@ def test_weak_keyword_fallback_is_sent_to_review():
     assert meta["classification"]["method"] == "keyword_fallback"
     assert meta["confidence"] == ex._EVIDENCE_CONFIDENCE["keyword_fallback"]
     assert meta["routing_status"] == "review"
-    assert "weak keyword evidence" in meta["routing_reason"]
+    assert "AI classifier was unavailable" in meta["routing_reason"]
 
 
 # ── Evidence-based confidence ──
@@ -154,7 +154,6 @@ LONG = "x" * 60
 
 @pytest.mark.parametrize("classification, expected", [
     ({"department": "hr", "method": "document_type", "keyword_scores": {"engineering": 9}}, 0.90),
-    ({"department": "finance", "method": "keyword", "keyword_scores": {"finance": 5}}, 0.85),
     ({"department": "legal", "method": "llm", "keyword_scores": {"legal": 2, "finance": 1}}, 0.80),
     ({"department": "legal", "method": "llm", "keyword_scores": {"legal": 2, "finance": 2}}, 0.80),
     ({"department": "general", "method": "llm", "keyword_scores": {}}, 0.60),
@@ -167,7 +166,7 @@ def test_confidence_follows_classification_evidence(classification, expected):
 
 
 def test_confidence_low_for_very_short_text():
-    c = {"department": "finance", "method": "keyword", "keyword_scores": {"finance": 5}}
+    c = {"department": "finance", "method": "llm", "keyword_scores": {"finance": 5}}
     assert ex._estimate_confidence("invoice", c) == 0.20
 
 
@@ -175,3 +174,35 @@ def test_llm_only_auto_routes_only_when_low_sensitivity():
     assert ex._resolve_routing_status(0.60, "low", "general") == "ready"
     assert ex._resolve_routing_status(0.60, "medium", "general") == "review"
     assert ex._resolve_routing_status(0.80, "medium", "legal") == "ready"
+
+
+# ── Keywords never decide alone (real-set finding: keyword "clear winner" right 3/8) ──
+
+STRONG_FINANCE = "Invoice payment budget invoice payment audit invoice. " * 5
+
+
+def test_strong_keywords_still_ask_the_llm_and_agreement_auto_routes(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ex, "generate_text_completion", lambda p, **k: calls.append(p) or "finance")
+    summary = {"purpose": "x" * 80, "key_points": ["a"]}
+    meta = ex._enrich_text(STRONG_FINANCE, "note.pdf", summary=summary, timings={})
+    assert calls, "a keyword clear winner must not skip the LLM"
+    assert meta["classification"]["method"] == "llm"
+    assert meta["confidence"] == ex._EVIDENCE_CONFIDENCE["llm_corroborated"]
+
+
+def test_llm_disagreeing_with_strong_keywords_goes_to_review(monkeypatch):
+    monkeypatch.setattr(ex, "generate_text_completion", lambda p, **k: "compliance")
+    summary = {"purpose": "x" * 80, "key_points": ["a"]}
+    meta = ex._enrich_text(STRONG_FINANCE, "note.pdf", summary=summary, timings={})
+    assert meta["department"] == "compliance"
+    assert meta["confidence"] == ex._EVIDENCE_CONFIDENCE["llm_contradicted"]
+    assert meta["routing_status"] == "review"
+
+
+def test_llm_exception_is_marked_as_outage(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("429 quota exceeded")
+    monkeypatch.setattr(ex, "generate_text_completion", boom)
+    r = ex.classify_department(STRONG_FINANCE, "note.pdf")
+    assert r["method"] == "keyword_fallback" and r["llm_error"] is True
