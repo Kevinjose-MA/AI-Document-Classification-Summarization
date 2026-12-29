@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.services.extractor import extract_clauses
 from app.services.llm import GEMINI_MODEL
 from app.api.ingestion_sources import router as ingestion_router
+from app.api.organization import router as organization_router
 from app.services.parser import extract_dynamic_keywords_from_clauses, parse_query_with_dynamic_map
 from app.services.embeddings import count_tokens, encode_texts
 import faiss
@@ -86,6 +87,7 @@ app.add_middleware(CORSMiddleware, **cors_settings())
 app.include_router(auth_router, prefix="/api/v1", tags=["Auth"])
 app.include_router(documents_router, prefix="/api/v1", tags=["Documents"])
 app.include_router(ingestion_router, prefix="/api/v1")
+app.include_router(organization_router, prefix="/api/v1", tags=["Organization"])
 
 # Embedding model and tokenizer
 genai_model = None

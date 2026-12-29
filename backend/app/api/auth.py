@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 
 from app.models.models import OrganizationModel, UserModel
 from app.core.config import SECRET_KEY
-from app.core.constants import ROLES, DEPARTMENTS
+from app.core.constants import ROLES
+from app.services.departments import department_keys
 
 from fastapi import Depends
 from app.core.encryption import encrypt_password
@@ -85,12 +86,13 @@ def _unique_username(email: str) -> str:
     return username
 
 
-def _clean_departments(departments) -> list:
+def _clean_departments(departments, org_id) -> list:
+    allowed = department_keys(org_id)
     depts = sorted({d.lower().strip() for d in departments if d and d.strip()})
-    invalid = [d for d in depts if d not in DEPARTMENTS]
+    invalid = [d for d in depts if d not in allowed]
     if invalid:
         raise HTTPException(status_code=400,
-                            detail=f"Invalid departments {invalid}. Choose from: {list(DEPARTMENTS)}")
+                            detail=f"Invalid departments {invalid}. Choose from: {allowed}")
     return depts
 
 
@@ -201,7 +203,7 @@ def create_user(data: CreateUserSchema, admin=Depends(require_admin)):
         raise HTTPException(status_code=400, detail=f"Invalid role. Choose from: {list(ROLES)}")
     user = UserModel(
         email=data.email, password=hash_password(data.password), name=data.name,
-        role=role, departments=_clean_departments(data.departments),
+        role=role, departments=_clean_departments(data.departments, admin.get("org_id")),
         username=_unique_username(data.email), org_id=admin.get("org_id"),
     )
     user.save()
@@ -221,7 +223,7 @@ def update_user(user_id: str, data: UpdateUserSchema, admin=Depends(require_admi
     new_active = data.is_active if data.is_active is not None else user.is_active
 
     if data.departments is not None:
-        user.departments = _clean_departments(data.departments)
+        user.departments = _clean_departments(data.departments, admin.get("org_id"))
 
     # Never allow an organization to lose its last active admin (lock-out protection).
     losing_admin = user.role == "admin" and user.is_active and (new_role != "admin" or not new_active)

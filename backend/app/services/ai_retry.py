@@ -10,6 +10,7 @@ import os
 
 from app.models.models import DocumentModel
 from app.services import blob_storage, storage
+from app.services.departments import departments_for
 from app.services.extractor import ai_unavailable, extract_clauses_from_bytes
 from app.services.ingestion import _log
 
@@ -32,7 +33,8 @@ def _load_bytes(doc) -> bytes:
 
 def retry_one(doc) -> bool:
     """Reprocess one document. Returns True if the AI steps succeeded this time."""
-    metadata = extract_clauses_from_bytes(_load_bytes(doc), doc.filename, enrich=True)
+    metadata = extract_clauses_from_bytes(_load_bytes(doc), doc.filename, enrich=True,
+                                          departments=departments_for(doc.org_id))
     clauses, metadata = metadata.get("clauses", []), metadata.get("metadata", {})
     ok = not ai_unavailable(metadata)
     doc.ai_retries = (doc.ai_retries or 0) + 1

@@ -1,6 +1,7 @@
 // src/pages/IngestionPage.jsx
 import { useEffect, useState, useRef } from "react";
 import api from "../api/axios";
+import { useDepartments } from "../utils/departments";
 import { useToast } from "../components/Toast";
 
 // WhatsApp PDF and Hard-copy Scan removed — use Manual Upload for those.
@@ -16,7 +17,6 @@ const SOURCE_CONFIG = {
                 desc: "Paste a direct URL to a publicly accessible document" },
 };
 
-const DEPTS = ["engineering", "finance", "legal", "hr", "operations", "compliance", "general"];
 
 const STATUS_STYLE = {
   connected: { dot: "bg-emerald-500", text: "text-emerald-700", bg: "bg-emerald-50",  border: "border-emerald-200", label: "Connected" },
@@ -88,6 +88,7 @@ function EmailFields({ form, set }) {
 // ── Add Source modal ───────────────────────────────────────
 function AddSourceModal({ onClose, onCreated }) {
   const toast = useToast();
+  const departments = useDepartments();
   const [form, setForm] = useState({
     type: "email", label: "", department: "", config_hint: "",
     imap_host: "imap.gmail.com", imap_port: "993", email_address: "", email_password: "",
@@ -155,7 +156,7 @@ function AddSourceModal({ onClose, onCreated }) {
             <select value={form.department} onChange={e => set("department", e.target.value)}
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
               <option value="">Select department…</option>
-              {DEPTS.map(d => <option key={d} value={d} className="capitalize">{d.charAt(0).toUpperCase() + d.slice(1)}</option>)}
+              {departments.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
             </select>
           </div>
           {form.type === "email" ? (

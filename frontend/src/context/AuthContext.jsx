@@ -1,5 +1,6 @@
 // context/AuthContext.jsx
 import { createContext, useContext, useState } from "react";
+import { resetDepartments } from "../utils/departments";
 
 const Ctx = createContext(null);
 
@@ -14,7 +15,8 @@ export function AuthProvider({ children }) {
     return t ? decode(t) : null;
   });
 
-  const login  = (token) => { localStorage.setItem("token", token); const p = decode(token); if (p) setUser(p); };
+  // A new login may be a different organization: drop the cached department list.
+  const login  = (token) => { localStorage.setItem("token", token); resetDepartments(); const p = decode(token); if (p) setUser(p); };
   const logout = () => { localStorage.removeItem("token"); setUser(null); };
 
   return <Ctx.Provider value={{ user, login, logout }}>{children}</Ctx.Provider>;

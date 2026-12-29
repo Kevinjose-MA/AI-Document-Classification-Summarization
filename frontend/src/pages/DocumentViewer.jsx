@@ -8,7 +8,7 @@ import StatusBadge from "../components/StatusBadge";
 import AiRetryBadge from "../components/AiRetryBadge";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
-import { DEPARTMENTS, deptLabel } from "../utils/departments";
+import { deptLabel, useDepartments } from "../utils/departments";
 import { describeFileError } from "../utils/apiErrors";
 import { saveBlob } from "../utils/files";
 import { summaryNotice, SUMMARY_STATUS } from "../utils/summaryStatus";
@@ -151,6 +151,7 @@ function ReviewBanner({ docId, onAcknowledged }) {
 // "review" for its new department. Nothing about routing status is sent from here.
 function ReassignPanel({ docId, current, onReassigned }) {
   const toast = useToast();
+  const departments = useDepartments();
   const currentDept = (current || "").toLowerCase();
   const [target, setTarget]   = useState(currentDept);
   const [reason, setReason]   = useState("");
@@ -194,9 +195,9 @@ function ReassignPanel({ docId, current, onReassigned }) {
           disabled={saving}
           className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
         >
-          {!DEPARTMENTS.includes(currentDept) && <option value="">Select…</option>}
-          {DEPARTMENTS.map((d) => (
-            <option key={d} value={d}>{deptLabel(d)}{d === currentDept ? " (current)" : ""}</option>
+          {!departments.some((d) => d.key === currentDept) && <option value="">Select…</option>}
+          {departments.map(({ key: d, label }) => (
+            <option key={d} value={d}>{label}{d === currentDept ? " (current)" : ""}</option>
           ))}
         </select>
         <input

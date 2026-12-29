@@ -14,8 +14,11 @@ from app.core.constants import ROLES
 
 class OrganizationModel(Document):
     """A customer (tenant). Every user, document, audit entry and source belongs to one."""
-    name       = StringField(required=True, max_length=120)
-    created_at = DateTimeField(default=datetime.utcnow)
+    name        = StringField(required=True, max_length=120)
+    created_at  = DateTimeField(default=datetime.utcnow)
+    # [{key, label, responsibility, keywords}]; empty = default departments
+    # (validated by app.services.departments.validate_departments)
+    departments = ListField(DictField(), default=list)
 
     meta = {"collection": "organizations"}
 

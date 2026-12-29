@@ -78,7 +78,7 @@ import app.api.auth as _auth  # noqa: E402
 
 # Same scheme as production, minimum cost factor: keeps hashing real but fast in tests.
 _auth.pwd_context.update(bcrypt_sha256__rounds=4)
-from app.models.models import UserModel, DocumentModel, AuditLogModel  # noqa: E402
+from app.models.models import UserModel, DocumentModel, AuditLogModel, OrganizationModel  # noqa: E402
 from app.models.ingestion_source import IngestionSourceModel  # noqa: E402
 
 
@@ -99,7 +99,7 @@ class FakeStorage:
         self.files.pop(file_id, None)
 
 
-def fake_extract(file_bytes, filename, enrich=True, email_context=None):
+def fake_extract(file_bytes, filename, enrich=True, email_context=None, departments=None):
     return {
         "clauses": [{"clause": f"Clause text of {filename}", "section": "1"}],
         "metadata": {
@@ -118,7 +118,7 @@ def fake_extract(file_bytes, filename, enrich=True, email_context=None):
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch):
     """Fresh DB and fakes for every test."""
-    for model in (UserModel, DocumentModel, AuditLogModel, IngestionSourceModel):
+    for model in (UserModel, DocumentModel, AuditLogModel, IngestionSourceModel, OrganizationModel):
         model.drop_collection()
 
     storage = FakeStorage()

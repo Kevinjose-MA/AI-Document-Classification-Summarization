@@ -1,5 +1,6 @@
 // src/pages/Settings.jsx
-import { getUser } from "../utils/auth";
+import { getUser, isAdmin } from "../utils/auth";
+import DepartmentsEditor from "../components/DepartmentsEditor";
 
 export default function Settings() {
   const user = getUser();
@@ -42,6 +43,13 @@ export default function Settings() {
           </div>
         </div>
       </div>
+
+      {isAdmin() && (
+        <div className="fade-up d2 bg-white border border-gray-200 rounded-xl px-5 py-4">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Departments</p>
+          <DepartmentsEditor />
+        </div>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import api from "../api/axios";
+import { useDepartments } from "../utils/departments";
 import { scrollMainToTop } from "../utils/layout";
 
 /* ── Constants ───────────────────────────────────────────── */
@@ -26,9 +27,6 @@ const SOURCES = [
   { value: "cloud_link", label: "Cloud Link" },
 ];
 
-const DEPTS = [
-  "all","engineering","finance","legal","hr","operations","compliance","general"
-];
 
 /* ── Small helpers ───────────────────────────────────────── */
 function StatusBadge({ status }) {
@@ -163,6 +161,7 @@ function SkeletonRow() {
 /* ── MAIN PAGE ───────────────────────────────────────────── */
 export default function DocumentsPage() {
   const navigate = useNavigate();
+  const departments = useDepartments();
   const { search: globalSearch } = useOutletContext() || {};
 
   const [docs,    setDocs]    = useState([]);
@@ -283,7 +282,7 @@ export default function DocumentsPage() {
           <Select value={status} onChange={v => setStatus(v)} options={STATUSES} />
           <Select value={source} onChange={v => setSource(v)} options={SOURCES} />
           <Select value={dept}   onChange={v => setDept(v)}
-            options={DEPTS.map(d => ({ value: d, label: d === "all" ? "All Departments" : d.charAt(0).toUpperCase() + d.slice(1) }))} />
+            options={[{ value: "all", label: "All Departments" }, ...departments.map(d => ({ value: d.key, label: d.label }))]} />
         </div>
 
         {/* Date range */}

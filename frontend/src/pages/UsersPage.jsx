@@ -3,13 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { isAdmin } from "../utils/auth";
-import { DEPARTMENTS, deptLabel } from "../utils/departments";
+import { deptLabel, useDepartments } from "../utils/departments";
 import { useToast } from "../components/Toast";
 
 const ROLES = ["admin", "hr", "engineering", "finance", "legal", "operations", "compliance", "user"];
 
 function EditModal({ user, onClose, onSaved }) {
   const toast = useToast();
+  const departments = useDepartments();
   const [form, setForm] = useState({
     role: user.role || "user",
     is_active: user.is_active ?? true,
@@ -97,7 +98,7 @@ function EditModal({ user, onClose, onSaved }) {
           <div>
             <label className="block text-xs font-medium text-gray-700 mb-1.5">Departments</label>
             <div className="flex flex-wrap gap-1.5">
-              {DEPARTMENTS.map((d) => {
+              {departments.map(({ key: d, label }) => {
                 const on = form.departments.includes(d);
                 return (
                   <button
@@ -111,7 +112,7 @@ function EditModal({ user, onClose, onSaved }) {
                         : "bg-white border-gray-200 text-gray-500 hover:bg-gray-50"
                     }`}
                   >
-                    {deptLabel(d)}
+                    {label}
                   </button>
                 );
               })}
@@ -146,6 +147,7 @@ function EditModal({ user, onClose, onSaved }) {
 // shares with them. (Public sign-up always creates a separate organization.)
 function AddUserModal({ onClose, onSaved }) {
   const toast = useToast();
+  const departments = useDepartments();
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "user", departments: [] });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -201,13 +203,13 @@ function AddUserModal({ onClose, onSaved }) {
         <div>
           <p className="block text-xs font-medium text-gray-700 mb-1.5">Departments</p>
           <div className="flex flex-wrap gap-1.5">
-            {DEPARTMENTS.map((d) => {
+            {departments.map(({ key: d, label }) => {
               const on = form.departments.includes(d);
               return (
                 <button key={d} type="button" aria-pressed={on} onClick={() => toggleDept(d)}
                   className={`px-2.5 py-1 text-xs font-medium rounded-md border transition ${
                     on ? "bg-blue-50 border-blue-200 text-blue-700" : "bg-white border-gray-200 text-gray-500 hover:bg-gray-50"}`}>
-                  {deptLabel(d)}
+                  {label}
                 </button>
               );
             })}

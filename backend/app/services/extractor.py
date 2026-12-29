@@ -20,6 +20,8 @@ from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 from app.services.llm import generate_text_completion
 from app.services import ocr
 from app.core.constants import DEPARTMENTS
+from app.services.departments import (  # noqa: F401  (re-exported)
+    DEPARTMENT_KEYWORDS, DEPARTMENT_RESPONSIBILITIES, default_departments)
 from app.services.prompt_safety import (UNTRUSTED_NOTICE, inline_field, new_nonce,
                                         parse_department, wrap_untrusted)
 
@@ -634,44 +636,8 @@ def _clean_extracted_text(text: str) -> str:
 # Department detection  ✅ PRESERVED
 # -------------------------
 
-DEPARTMENT_KEYWORDS = {
-    "hr": [
-        "resume", "cv", "curriculum vitae", "experience", "education",
-        "skills", "employment", "designation", "worked at"
-    ],
-    "finance": [
-        "invoice", "payment", "salary", "payslip", "bank", "gst",
-        "amount", "tax", "financial", "balance sheet"
-    ],
-    "legal": [
-        "agreement", "contract", "nda", "terms and conditions",
-        "legal", "liability", "clause", "jurisdiction"
-    ],
-    "engineering": [
-        "architecture", "system design", "api", "database",
-        "implementation", "code", "specification"
-    ]
-}
-
-
-# What each department is responsible for, given to the LLM so it routes by responsibility
-# rather than vocabulary. Without these, "general" was never chosen (synthetic dev run,
-# 2026-12-17). Organisation-specific: confirm against the real department charter.
-DEPARTMENT_RESPONSIBILITIES = {
-    "engineering": "technical design, drawings and specifications; construction; maintenance and "
-                   "repair of equipment, infrastructure and IT systems",
-    "finance":     "invoices, payments, budgets, payroll processing, taxes and accounts",
-    "legal":       "contracts and agreements, legal notices, disputes, litigation and legal opinions",
-    "hr":          "recruitment, job applications and résumés, appointments, leave, transfers, "
-                   "training and disciplinary matters concerning individual employees",
-    "operations":  "day-to-day running of services: schedules, service and site operations, "
-                   "logistics and operational incidents",
-    "compliance":  "regulatory and statutory requirements, licences, inspections by authorities, "
-                   "safety and environmental compliance, policy audits",
-    "general":     "organisation-wide announcements and administrative notices not owned by one "
-                   "department, such as holidays, facility closures, events and general circulars",
-}
-assert set(DEPARTMENT_RESPONSIBILITIES) == set(DEPARTMENTS)
+# Default keyword and responsibility tables now live in app.services.departments; organizations
+# can replace them (see departments_for). Re-exported here for existing imports.
 
 
 def _haystack(text: str, filename: str) -> str:
@@ -720,7 +686,7 @@ def _looks_like_resume(text: str, filename: str) -> bool:
     return sum(1 for s in _RESUME_SECTIONS if re.search(rf"\b{s}\b", body)) >= 2
 
 
-def classify_department(text: str, filename: str) -> dict:
+def classify_department(text: str, filename: str, departments: list = None) -> dict:
     """
     Same decision as detect_department, plus how it was reached (for routing and
     evaluation). `method` is one of:
@@ -733,14 +699,18 @@ def classify_department(text: str, filename: str) -> dict:
     (vocabulary is not responsibility), so they only corroborate or contradict Gemini.
     `llm_error` is True when the Gemini call itself failed (outage/quota), as opposed to
     Gemini answering with something outside the allowlist.
+    `departments` is the organization's configuration (app.services.departments); None
+    means the default departments.
     """
+    departments = departments or default_departments()
+    valid_depts = [d["key"] for d in departments]
     haystack = _haystack(text, filename)
     scores: dict = {}
 
-    for dept, keywords in DEPARTMENT_KEYWORDS.items():
-        score = sum(_term_count(haystack, kw) for kw in keywords)
+    for d in departments:
+        score = sum(_term_count(haystack, kw) for kw in d.get("keywords") or [])
         if score > 0:
-            scores[dept] = score
+            scores[d["key"]] = score
 
     llm_error = False
 
@@ -748,10 +718,9 @@ def classify_department(text: str, filename: str) -> dict:
         return {"department": dept, "method": method, "keyword_scores": dict(scores),
                 "llm_error": llm_error}
 
-    if _looks_like_resume(text, filename):
+    if "hr" in valid_depts and _looks_like_resume(text, filename):
         return result("hr", "document_type")
 
-    valid_depts = list(DEPARTMENTS)
     nonce = new_nonce()
     prompt = (
         "You classify documents for routing to a department.\n"
@@ -761,7 +730,7 @@ def classify_department(text: str, filename: str) -> dict:
         f"{wrap_untrusted(text[:1500], 'DOCUMENT', 1500, nonce)}\n\n"
         "Which single department is responsible for acting on this document? Decide by who "
         "must handle it, not by which subject's vocabulary it uses. Responsibilities:\n"
-        + "".join(f"- {d}: {DEPARTMENT_RESPONSIBILITIES[d]}\n" for d in valid_depts)
+        + "".join(f"- {d['key']}: {d['responsibility']}\n" for d in departments)
         + "Reply with ONLY the department name in lowercase. No explanation."
     )
     try:
@@ -1322,7 +1291,7 @@ def _unclassified_review(summary: dict, reason: str, *, extraction: dict, timing
 
 
 def _enrich_text(raw_text: str, filename: str, *, summary: dict = None,
-                 review_reasons: list = (), timings: dict) -> dict:
+                 review_reasons: list = (), timings: dict, departments: list = None) -> dict:
     """Existing summary -> department -> confidence -> routing chain, instrumented."""
     t = time.perf_counter()
     if summary is None:
@@ -1330,7 +1299,7 @@ def _enrich_text(raw_text: str, filename: str, *, summary: dict = None,
     timings["summary_ms"] = _ms_since(t)
 
     t = time.perf_counter()
-    classification = classify_department(raw_text, filename)
+    classification = classify_department(raw_text, filename, departments)
     timings["classification_ms"] = _ms_since(t)
 
     t = time.perf_counter()
@@ -1365,7 +1334,7 @@ def _enrich_text(raw_text: str, filename: str, *, summary: dict = None,
     }
 
 
-def _process_image(file_bytes: bytes, filename: str, t_start: float) -> dict:
+def _process_image(file_bytes: bytes, filename: str, t_start: float, departments: list = None) -> dict:
     """Gemini transcription + summary in one request; classify the transcription."""
     timings = {"ocr_pages": 1, "ocr_pages_skipped_limit": 0}
     t = time.perf_counter()
@@ -1390,7 +1359,7 @@ def _process_image(file_bytes: bytes, filename: str, t_start: float) -> dict:
             reasons.append("Very little text extracted from image")
         clean = _clean_extracted_text(text)
         metadata = _enrich_text(clean or text, filename, summary=summary,
-                                review_reasons=reasons, timings=timings)
+                                review_reasons=reasons, timings=timings, departments=departments)
         metadata.update(document_type="image", ocr_text=text, visual_only=False,
                         extraction=extraction, processing=timings)
         timings["total_ms"] = _ms_since(t_start)
@@ -1423,7 +1392,7 @@ def _process_image(file_bytes: bytes, filename: str, t_start: float) -> dict:
             summary.update({"ocr_text": local_text, "ocr_confidence": local.get("confidence"),
                             "visual_only": False, "ocr_sources": local.get("sources", []),
                             "ocr_warnings": local.get("warnings", [])})
-            metadata = _enrich_text(local_text, filename, summary=summary, timings=timings,
+            metadata = _enrich_text(local_text, filename, summary=summary, timings=timings, departments=departments,
                                     review_reasons=[f"{reason}; text from a local OCR engine "
                                                     f"needs verification"])
             metadata.update(document_type="image", ocr_text=local_text, visual_only=False,
@@ -1438,7 +1407,8 @@ def _process_image(file_bytes: bytes, filename: str, t_start: float) -> dict:
                                 t_start=t_start, document_type="image")
 
 
-def extract_clauses_from_bytes(file_bytes: bytes, filename: str, enrich=True, email_context: dict = None):
+def extract_clauses_from_bytes(file_bytes: bytes, filename: str, enrich=True, email_context: dict = None,
+                              departments: list = None):
     """
     Primary entry point — works directly on in-memory bytes.
     No temp files, no disk I/O. Called by ingestion service.
@@ -1510,7 +1480,7 @@ def extract_clauses_from_bytes(file_bytes: bytes, filename: str, enrich=True, em
     elif ext in [".png", ".jpg", ".jpeg"]:
         # Images: one Gemini request returns verbatim transcription + summary.
         if enrich:
-            return _process_image(file_bytes, filename, t_start)
+            return _process_image(file_bytes, filename, t_start, departments)
         return {"clauses": [], "metadata": {}}
     else:
         raw_text = extract_text_from_pdf(file_bytes)
@@ -1527,7 +1497,8 @@ def extract_clauses_from_bytes(file_bytes: bytes, filename: str, enrich=True, em
     metadata = {}
 
     if enrich:
-        metadata = _enrich_text(raw_text, filename, review_reasons=review_reasons, timings=timings)
+        metadata = _enrich_text(raw_text, filename, review_reasons=review_reasons, timings=timings,
+                                departments=departments)
         metadata["extracted_text"] = extracted_text   # in-memory only; ingestion does not persist it
         metadata["extraction"] = extraction
         metadata["processing"] = timings

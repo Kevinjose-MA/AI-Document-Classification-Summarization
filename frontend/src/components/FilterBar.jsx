@@ -1,5 +1,6 @@
 // src/components/FilterBar.jsx
 import { isAdmin } from "../utils/auth";
+import { useDepartments } from "../utils/departments";
 
 const SELECT_CLS = `
   text-sm text-gray-700 bg-white border border-gray-200 rounded-lg
@@ -9,10 +10,10 @@ const SELECT_CLS = `
 
 const STATUSES   = ["all", "ready", "review", "processing", "locked", "failed"];
 const SOURCES    = ["all", "manual", "email", "maximo", "sharepoint", "whatsapp", "cloud_link", "scan"];
-const DEPARTMENTS = ["all", "engineering", "finance", "hr", "legal", "operations", "compliance", "general"];
 
 export default function FilterBar({ filters, onChange }) {
   const admin = isAdmin();
+  const departments = useDepartments();
 
   const set = (key, value) => onChange({ ...filters, [key]: value });
 
@@ -37,8 +38,9 @@ export default function FilterBar({ filters, onChange }) {
       {/* Department — admin only */}
       {admin && (
         <select value={filters.department || "all"} onChange={(e) => set("department", e.target.value)} className={SELECT_CLS}>
-          {DEPARTMENTS.map((d) => (
-            <option key={d} value={d}>{d === "all" ? "All Departments" : capitalize(d)}</option>
+          <option value="all">All Departments</option>
+          {departments.map((d) => (
+            <option key={d.key} value={d.key}>{d.label}</option>
           ))}
         </select>
       )}

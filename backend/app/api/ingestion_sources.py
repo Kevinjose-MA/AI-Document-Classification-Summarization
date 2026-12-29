@@ -7,7 +7,7 @@ import asyncio
 
 from app.models.ingestion_source import IngestionSourceModel, SourceStatus, SourceType
 from app.api.auth import get_current_user          # ← single import, returns dict
-from app.core.constants import DEPARTMENTS
+from app.services.departments import department_keys
 from app.services.ingestion import ingest_bytes
 from app.services.file_validation import ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES, read_upload_limited
 from app.core.net_safety import FetchError, UnsafeURLError, safe_fetch, validate_url
@@ -88,9 +88,10 @@ async def create_source(
 ):
     requested = (body.department or "").lower()
     user_depts = list(user.get("departments") or [])
+    allowed = department_keys(user.get("org_id"))
     if body.type == SourceType.EMAIL:
         # Personal source: department is just a routing hint.
-        if requested not in DEPARTMENTS:
+        if requested not in allowed:
             requested = user_depts[0] if user_depts else "general"
     elif user.get("role") != "admin":
         if requested not in user_depts:
@@ -98,8 +99,8 @@ async def create_source(
                 requested = user_depts[0]
             else:
                 raise HTTPException(403, "You can only create sources for your own department.")
-    if requested not in DEPARTMENTS:
-        raise HTTPException(422, f"Invalid department. Choose from: {list(DEPARTMENTS)}")
+    if requested not in allowed:
+        raise HTTPException(422, f"Invalid department. Choose from: {allowed}")
     body.department = requested
 
     auto_sync = body.type in (SourceType.EMAIL, SourceType.SHAREPOINT)

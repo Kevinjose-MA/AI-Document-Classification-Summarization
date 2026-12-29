@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from bson import ObjectId
 import faiss
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.models import DocumentModel, EmailCredentialModel, AuditLogModel
 from app.services.ingestion import ingest_upload, ingest_bytes
@@ -26,7 +26,8 @@ from app.services.llm import generate_text_completion
 from app.core import features
 from app.core.encryption import encrypt_password
 from app.core.security import get_current_user
-from app.core.constants import DEPARTMENTS, REVIEWER_ROUTING_STATUSES, SENSITIVITY_LEVELS
+from app.core.constants import REVIEWER_ROUTING_STATUSES, SENSITIVITY_LEVELS
+from app.services.departments import department_keys
 from app.services.prompt_safety import UNTRUSTED_NOTICE, history_lines, inline_field, new_nonce, wrap_untrusted
 from app.core.access import (
     can_delete, can_route, get_viewable_document, is_admin, visible_documents,
@@ -570,7 +571,7 @@ class DocumentPatch(BaseModel):
     model_config = {"extra": "forbid"}
 
     routing_status: Optional[Literal[REVIEWER_ROUTING_STATUSES]] = None  # type: ignore[valid-type]
-    department:     Optional[Literal[DEPARTMENTS]] = None                # type: ignore[valid-type]
+    department:     Optional[str] = Field(None, max_length=30)   # checked against the org's departments
     sensitivity:    Optional[Literal[SENSITIVITY_LEVELS]] = None         # type: ignore[valid-type]
     reason:         Optional[str] = None   # free-text justification stored in the audit trail
 
@@ -584,6 +585,10 @@ async def patch_document(doc_id: str, body: DocumentPatch, user=Depends(get_curr
     changes = body.model_dump(exclude_none=True, exclude={"reason"})
     if not changes:
         raise HTTPException(422, "No changes supplied")
+    if "department" in changes:
+        allowed = department_keys(user.get("org_id"))
+        if changes["department"] not in allowed:
+            raise HTTPException(422, f"Invalid department. Choose from: {allowed}")
 
     reason = (body.reason or "").strip()[:500] or None
     actor = str(user["user_id"])

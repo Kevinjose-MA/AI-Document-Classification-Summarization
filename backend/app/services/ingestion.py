@@ -7,6 +7,7 @@ from datetime import datetime
 from fastapi import UploadFile, HTTPException
 from app.models.models import DocumentModel, AuditLogModel, UserModel
 from app.services.extractor import extract_clauses_from_bytes, ai_unavailable
+from app.services.departments import departments_for
 from app.services import storage   # ← GridFS storage service
 from app.services import blob_storage
 from app.services.file_validation import read_upload_limited, validate_file
@@ -122,6 +123,9 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
             "department":  existing.department,
         })
 
+    uploader = UserModel.objects(id=str(user_id)).only("org_id").first()
+    org_id = getattr(uploader, "org_id", None)
+
     # ── Encryption check ───────────────────────────────────────────────────────
     encrypted_external = False
     if filename.lower().endswith(".pdf"):
@@ -145,6 +149,7 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
             filename,
             enrich=True,
             email_context=email_context,
+            departments=departments_for(org_id),   # the uploader's organization's departments
         )
         metadata = enriched.get("metadata", {})
         clauses  = enriched.get("clauses", [])
@@ -200,10 +205,9 @@ def ingest_file(file_bytes: bytes, filename: str, user_id: str, purpose: str,
                 f.write(file_bytes)
 
     # ── Persist document record ────────────────────────────────────────────────
-    uploader = UserModel.objects(id=str(user_id)).only("org_id").first()
     doc = DocumentModel(
         user_id            = str(user_id),
-        org_id             = getattr(uploader, "org_id", None),
+        org_id             = org_id,
         filename           = safe_name,
         file_id            = file_id,        # GridFS ID (None if cloudinary/local)
         storage_path       = storage_path,   # local path (None if cloudinary/GridFS succeeded)
